@@ -9,6 +9,8 @@ final class AskStore: ObservableObject {
     struct Turn: Identifiable {
         let id = UUID()
         var question: String
+        /// Thumbnail when the question was a screenshot (equation snap).
+        var image: NSImage?
         var answer = ""
         var error: String?
         var done = false
@@ -50,20 +52,51 @@ final class AskStore: ObservableObject {
 
     func ask(_ raw: String) {
         let q = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty, !busy else { return }
+        guard !q.isEmpty else { return }
+        run(prompt: q, display: Turn(question: q), image: nil, useSmart: smart)
+    }
+
+    /// Equation snap: send a screenshot and get LaTeX + a short explanation (always the smart model).
+    func askAboutEquation(imageAt url: URL) {
+        guard let data = try? Data(contentsOf: url), let image = NSImage(data: data) else { return }
+        let prompt = """
+        Transcribe the math in this image to LaTeX inside one ```latex block (LaTeX only, no $ delimiters; use \\begin{aligned} for several lines). \
+        Then explain in 1–3 sentences what it is or means. If it's a problem to solve, add the key idea in one more line.
+        """
+        run(prompt: prompt, display: Turn(question: "Equation snap", image: image), image: data, useSmart: true)
+    }
+
+    private func run(prompt: String, display: Turn, image: Data?, useSmart: Bool) {
+        guard !busy else { return }
         guard let claude = Self.claudePath else {
-            turns.append(Turn(question: q, error: "Couldn't find the claude command.", done: true))
+            var t = display
+            t.error = "Couldn't find the claude command."
+            t.done = true
+            turns.append(t)
             return
         }
-        turns.append(Turn(question: q))
+        turns.append(display)
         busy = true
         buffer = Data()
 
-        var args = ["-p", q, "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+        var args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                     "--tools", "",
                     "--append-system-prompt",
-                    "You are answering inside a tiny macOS notch panel. Be brief and direct: a few sentences or a short list, no preamble. Light markdown only (bold, inline code)."]
-        if !smart { args += ["--model", "haiku"] }
+                    "You are answering inside a tiny macOS notch panel. Be brief and direct: a few sentences or a short list, no preamble. Light markdown only (bold, inline code, code blocks)."]
+        // Images go in as a stream-json user message on stdin; plain questions as the prompt argument.
+        var stdinMessage: Data?
+        if let image {
+            args += ["--input-format", "stream-json"]
+            let message: [String: Any] = ["type": "user", "message": ["role": "user", "content": [
+                ["type": "image", "source": ["type": "base64", "media_type": "image/png",
+                                             "data": image.base64EncodedString()]],
+                ["type": "text", "text": prompt],
+            ]]]
+            stdinMessage = try? JSONSerialization.data(withJSONObject: message)
+        } else {
+            args.insert(prompt, at: 1)
+        }
+        if !useSmart { args += ["--model", "haiku"] }
         if let sessionID { args += ["--resume", sessionID] }
 
         let p = Process()
@@ -79,7 +112,8 @@ final class AskStore: ObservableObject {
         let out = Pipe(), err = Pipe()
         p.standardOutput = out
         p.standardError = err
-        p.standardInput = FileHandle.nullDevice
+        let input = Pipe()
+        p.standardInput = stdinMessage == nil ? FileHandle.nullDevice : input
 
         out.fileHandleForReading.readabilityHandler = { [weak self] h in
             let chunk = h.availableData
@@ -94,6 +128,10 @@ final class AskStore: ObservableObject {
         do {
             try p.run()
             process = p
+            if let stdinMessage {
+                input.fileHandleForWriting.write(stdinMessage + Data("\n".utf8))
+                try? input.fileHandleForWriting.close()
+            }
         } catch {
             finish(status: -1, stderr: error.localizedDescription)
         }
@@ -181,6 +219,14 @@ struct AskBar: View {
                 .buttonStyle(.plain)
                 .help("Stop")
             }
+            Button { EquationSnap.start() } label: {
+                Image(systemName: "camera.viewfinder")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 24).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Equation snap (⌥⌘E): drag a box around an equation to get LaTeX and an explanation")
             ModeToggle(smart: $store.smart)
         }
         .padding(.horizontal, 12)
@@ -224,6 +270,7 @@ private struct ModeToggle: View {
 struct AskAnswers: View {
     @ObservedObject var store = AskStore.shared
     @ViewState private var copiedID: UUID?
+    @ViewState private var copiedLatex: UUID?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -232,20 +279,24 @@ struct AskAnswers: View {
                     VStack(alignment: .leading, spacing: 14) {
                         ForEach(store.turns) { turn in
                             VStack(alignment: .leading, spacing: 6) {
-                                Text(turn.question)
-                                    .font(.system(size: 11.5, weight: .medium))
-                                    .foregroundStyle(.secondary)
+                                HStack(spacing: 8) {
+                                    if let image = turn.image {
+                                        Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+                                            .frame(maxWidth: 220, maxHeight: 54)
+                                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.white.opacity(0.15)))
+                                    }
+                                    Text(turn.question)
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                }
                                 if let error = turn.error, turn.answer.isEmpty {
                                     Label(error, systemImage: "exclamationmark.triangle")
                                         .font(.system(size: 12)).foregroundStyle(.orange)
                                 } else if turn.answer.isEmpty {
                                     TypingDots()
                                 } else {
-                                    Text(markdown(turn.answer))
-                                        .font(.system(size: 13))
-                                        .lineSpacing(2)
-                                        .textSelection(.enabled)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    AnswerText(text: turn.answer)
                                 }
                             }
                             .id(turn.id)
@@ -259,6 +310,13 @@ struct AskAnswers: View {
             }
             HStack(spacing: 8) {
                 if let last = store.turns.last, !last.answer.isEmpty {
+                    if let latex = AnswerText.firstCodeBlock(in: last.answer, language: "latex") {
+                        PillButton(title: copiedLatex == last.id ? "Copied" : "Copy LaTeX",
+                                   icon: copiedLatex == last.id ? "checkmark" : "function", prominent: true) {
+                            ClipboardStore.shared.copy(latex)
+                            copiedLatex = last.id
+                        }
+                    }
                     PillButton(title: copiedID == last.id ? "Copied" : "Copy answer",
                                icon: copiedID == last.id ? "checkmark" : "doc.on.doc") {
                         ClipboardStore.shared.copy(last.answer)
@@ -278,10 +336,61 @@ struct AskAnswers: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.06)))
     }
+}
 
-    private func markdown(_ s: String) -> AttributedString {
-        (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-            ?? AttributedString(s)
+/// Answer text with ``` code blocks drawn as monospaced boxes (markdown elsewhere is inline-only).
+struct AnswerText: View {
+    let text: String
+
+    private enum Segment { case prose(String), code(String) }
+
+    private var segments: [Segment] {
+        var out: [Segment] = []
+        let parts = text.components(separatedBy: "```")
+        for (i, part) in parts.enumerated() {
+            if i % 2 == 1 {
+                // Drop the language tag on the fence line.
+                var lines = part.components(separatedBy: "\n")
+                if let first = lines.first, !first.contains(" "), first.count < 15 { lines.removeFirst() }
+                let code = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !code.isEmpty { out.append(.code(code)) }
+            } else {
+                let prose = part.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !prose.isEmpty { out.append(.prose(prose)) }
+            }
+        }
+        return out
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(segments.enumerated()), id: \.offset) { _, seg in
+                switch seg {
+                case .prose(let p):
+                    Text((try? AttributedString(markdown: p, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+                         ?? AttributedString(p))
+                        .font(.system(size: 13))
+                        .lineSpacing(2)
+                case .code(let c):
+                    Text(c)
+                        .font(.system(size: 12, design: .monospaced))
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.07)))
+                }
+            }
+        }
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Contents of the first ```<language> block, if the answer has one.
+    static func firstCodeBlock(in text: String, language: String) -> String? {
+        guard let start = text.range(of: "```" + language) else { return nil }
+        let rest = text[start.upperBound...]
+        guard let end = rest.range(of: "```") else { return nil }
+        let code = rest[..<end.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+        return code.isEmpty ? nil : code
     }
 }
 
@@ -296,6 +405,29 @@ private struct TypingDots: View {
                 }
             }
             .padding(.vertical, 4)
+        }
+    }
+}
+
+/// ⌥⌘E / camera button: hide the notch, let you drag a box on screen, then ask Claude about the capture.
+enum EquationSnap {
+    static func start() {
+        NotchController.shared.close()
+        // Give the notch a moment to get out of the way before the crosshair appears.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("notchpad-snap-\(UUID().uuidString).png")
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            p.arguments = ["-i", "-x", url.path] // interactive region, no shutter sound; Esc cancels
+            p.terminationHandler = { _ in
+                DispatchQueue.main.async {
+                    guard FileManager.default.fileExists(atPath: url.path) else { return } // cancelled
+                    NotchController.shared.open(tab: .home, focus: true)
+                    AskStore.shared.askAboutEquation(imageAt: url)
+                    try? FileManager.default.removeItem(at: url)
+                }
+            }
+            try? p.run()
         }
     }
 }

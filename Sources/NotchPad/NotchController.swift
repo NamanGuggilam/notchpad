@@ -194,6 +194,9 @@ final class NotchController {
     private func handleShortcut(_ e: NSEvent) -> Bool {
         let mods = e.modifierFlags.intersection([.command, .shift, .option, .control])
         let key = e.charactersIgnoringModifiers?.lowercased()
+        if Self.sendEditCommand(mods: mods, key: key) { return true }
+        // Only keys typed into the notch itself; popped-out chat windows keep all their keys.
+        guard e.window === panel else { return false }
         if e.keyCode == 53, mods.isEmpty, state.tab != .code { // Esc closes (except in the terminal)
             close()
             return true
@@ -231,6 +234,22 @@ final class NotchController {
         }
     }
 
+    /// Menu-bar-only apps have no Edit menu, so ⌘C/⌘V/⌘X/⌘A/⌘Z never reach text fields or the terminal.
+    /// Route them to whatever has focus ourselves (in the notch and in popped-out chat windows).
+    static func sendEditCommand(mods: NSEvent.ModifierFlags, key: String?) -> Bool {
+        let action: Selector? = switch (mods, key) {
+        case ([.command], "v"): #selector(NSText.paste(_:))
+        case ([.command], "c"): #selector(NSText.copy(_:))
+        case ([.command], "x"): #selector(NSText.cut(_:))
+        case ([.command], "a"): #selector(NSText.selectAll(_:))
+        case ([.command], "z"): Selector(("undo:"))
+        case ([.command, .shift], "z"): Selector(("redo:"))
+        default: nil
+        }
+        guard let action else { return false }
+        return NSApp.sendAction(action, to: nil, from: nil)
+    }
+
     /// The screen with a notch, else the main screen (then we draw a fake pill).
     private var screen: NSScreen {
         NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens[0]
@@ -258,21 +277,18 @@ final class NotchController {
         if open {
             size = state.openSize
         } else {
-            // A little bigger than what's drawn so it's easy to hit.
-            size = CGSize(width: max(state.closedSize.width, state.notchSize.width) + 30,
-                          height: max(state.closedSize.height, state.notchSize.height) + 6)
+            // Exactly what's drawn (the day-progress outline), so the pointer next to it doesn't open it.
+            size = CGSize(width: max(state.closedSize.width, state.notchSize.width),
+                          height: max(state.closedSize.height, state.notchSize.height))
         }
         return NSRect(x: f.midX - size.width / 2, y: f.maxY - size.height, width: size.width, height: size.height)
     }
 
-    /// Hover target for the closed notch. NSRect.contains excludes the top edge, but a fast flick parks the
-    /// pointer exactly on the screen's top row, so reach a few points past it; along that top row the
-    /// target is also wider, so a slightly off-centre flick still lands.
+    /// Hover target for the closed notch: only the drawn shape. NSRect.contains excludes the top edge, but a
+    /// fast flick parks the pointer exactly on the screen's top row, so reach a few points above it (off-screen).
     private func closedHotRect(for p: NSPoint) -> NSRect {
-        let f = screen.frame
         var r = shapeRect(open: false)
         r.size.height += 4
-        if p.y >= f.maxY - 3 { r = r.insetBy(dx: -40, dy: 0) }
         return r
     }
 

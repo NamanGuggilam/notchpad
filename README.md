@@ -27,6 +27,10 @@ Chats are saved to `chats.json` and come back after a relaunch: each tab keeps i
 
 Drag files onto the notch to start a Claude chat with them (a folder opens the chat there) or paste their paths into the current chat. ⌘1–⌘7 switch tabs; notes can be pinned and searched.
 
+Equation snap (⌥⌘E or the camera button): drag a box around an equation to get LaTeX and a short explanation.
+
+Tasks can have a due date or time, with a notification when due. A Claude chat can be popped out into its own window. A thin line around the closed notch fills from 7 AM to 11 PM and warms toward red as the next event nears.
+
 ## Build
 
 ```sh

@@ -102,6 +102,32 @@ struct TaskItem: Identifiable, Codable, Equatable {
     var created = Date()
     /// Reminders fire every hour on the hour-mark measured from this date.
     var remindFrom = Date()
+    /// Optional due date; one notification fires at `alertDate`.
+    var due: Date?
+    /// false/nil = due on a day (alert at 9 AM), true = due at an exact time.
+    var dueHasTime: Bool?
+
+    /// When the due-date notification goes off.
+    var alertDate: Date? {
+        guard let due else { return nil }
+        if dueHasTime == true { return due }
+        return Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: due)
+    }
+
+    var isOverdue: Bool {
+        guard !done, let due else { return false }
+        if dueHasTime == true { return due < Date() }
+        return Calendar.current.startOfDay(for: due) < Calendar.current.startOfDay(for: Date())
+    }
+
+    /// "Today 3:30 PM", "Tomorrow", "Fri, Nov 7".
+    var dueText: String? {
+        guard let due else { return nil }
+        let cal = Calendar.current
+        let day = cal.isDateInToday(due) ? "Today" : cal.isDateInTomorrow(due) ? "Tomorrow"
+            : cal.isDateInYesterday(due) ? "Yesterday" : due.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        return dueHasTime == true ? "\(day) \(due.formatted(date: .omitted, time: .shortened))" : day
+    }
 
     var nextReminder: Date? {
         guard remind, !done else { return nil }
@@ -116,13 +142,14 @@ final class TasksStore: ObservableObject {
     @Published private(set) var tasks: [TaskItem] = Storage.load("tasks.json", as: [TaskItem].self) ?? []
     private var timer: Timer?
     private var lastNudge = Date()
+    private var lastDueCheck = Date()
 
     var pending: [TaskItem] { tasks.filter { !$0.done } }
 
-    func add(_ title: String, remind: Bool) {
+    func add(_ title: String, remind: Bool, due: Date? = nil, hasTime: Bool = false) {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
-        let item = TaskItem(title: t, remind: remind)
+        let item = TaskItem(title: t, remind: remind, due: due, dueHasTime: due == nil ? nil : hasTime)
         tasks.insert(item, at: 0)
         schedule(item)
         persist()
@@ -136,14 +163,18 @@ final class TasksStore: ObservableObject {
         mutate(id) { $0.remind.toggle(); $0.remindFrom = Date() }
     }
 
+    func setDue(_ id: UUID, _ due: Date?, hasTime: Bool) {
+        mutate(id) { $0.due = due; $0.dueHasTime = due == nil ? nil : hasTime }
+    }
+
     func delete(_ id: UUID) {
         tasks.removeAll { $0.id == id }
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id.uuidString])
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: Self.ids(id))
         persist()
     }
 
     func clearDone() {
-        let done = tasks.filter(\.done).map(\.id.uuidString)
+        let done = tasks.filter(\.done).flatMap { Self.ids($0.id) }
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: done)
         tasks.removeAll(where: \.done)
         persist()
@@ -156,25 +187,45 @@ final class TasksStore: ObservableObject {
         persist()
     }
 
-    /// One repeating hourly system notification per open task with reminders on.
+    /// Notification ids for a task: the hourly nudge and the one-shot due alert.
+    private static func ids(_ id: UUID) -> [String] { [id.uuidString, "\(id.uuidString)-due"] }
+
+    /// One repeating hourly system notification per open task with reminders on,
+    /// plus a one-shot notification at the due date/time.
     private func schedule(_ item: TaskItem) {
         let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [item.id.uuidString])
-        guard item.remind, !item.done else { return }
-        let content = UNMutableNotificationContent()
-        content.title = "Task reminder"
-        content.body = item.title
-        content.sound = .default
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 3600, repeats: true)
-        center.add(UNNotificationRequest(identifier: item.id.uuidString, content: content, trigger: trigger))
+        center.removePendingNotificationRequests(withIdentifiers: Self.ids(item.id))
+        guard !item.done else { return }
+        if item.remind {
+            let content = UNMutableNotificationContent()
+            content.title = "Task reminder"
+            content.body = item.title
+            content.sound = .default
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 3600, repeats: true)
+            center.add(UNNotificationRequest(identifier: item.id.uuidString, content: content, trigger: trigger))
+        }
+        if let at = item.alertDate, at > Date() {
+            let content = UNMutableNotificationContent()
+            content.title = item.dueHasTime == true ? "Task due now" : "Task due today"
+            content.body = item.title
+            content.sound = .default
+            let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: at)
+            let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
+            center.add(UNNotificationRequest(identifier: "\(item.id.uuidString)-due", content: content, trigger: trigger))
+        }
     }
 
     /// Re-arm notifications on launch, and drop a notch "peek" every hour while tasks are open
     /// (works even if notification permission was denied).
     func startReminderLoop() {
         tasks.forEach(schedule)
-        timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
             guard let self else { return }
+            let now = Date()
+            if let due = self.tasks.first(where: { !$0.done && ($0.alertDate.map { $0 > self.lastDueCheck && $0 <= now } ?? false) }) {
+                NotchController.shared.peek("📅 Due: \(due.title)", seconds: 8)
+            }
+            self.lastDueCheck = now
             let reminding = self.tasks.filter { $0.remind && !$0.done }
             guard !reminding.isEmpty, Date().timeIntervalSince(self.lastNudge) >= 3600 else { return }
             self.lastNudge = Date()

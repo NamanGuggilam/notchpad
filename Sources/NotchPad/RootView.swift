@@ -26,6 +26,73 @@ struct NotchShape: Shape {
     }
 }
 
+/// The visible edge of the notch (down the left side, along the bottom, up the right), as an open path,
+/// so it can be drawn as a progress line with `.trim`.
+struct NotchOutline: Shape {
+    var radius: CGFloat
+    var inset: CGFloat = 1
+    var animatableData: CGFloat {
+        get { radius }
+        set { radius = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let flare = min(8, radius)
+        let r = rect.insetBy(dx: inset, dy: 0)
+        let bottom = r.maxY - inset
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX + flare, y: r.minY))
+        p.addLine(to: CGPoint(x: r.minX + flare, y: bottom - radius))
+        p.addQuadCurve(to: CGPoint(x: r.minX + flare + radius, y: bottom), control: CGPoint(x: r.minX + flare, y: bottom))
+        p.addLine(to: CGPoint(x: r.maxX - flare - radius, y: bottom))
+        p.addQuadCurve(to: CGPoint(x: r.maxX - flare, y: bottom - radius), control: CGPoint(x: r.maxX - flare, y: bottom))
+        p.addLine(to: CGPoint(x: r.maxX - flare, y: r.minY))
+        return p
+    }
+}
+
+/// Thin line around the closed notch that fills from 7 AM to 11 PM, warming to orange → red as the
+/// next calendar event gets within the hour.
+struct DayRing: View {
+    var radius: CGFloat
+    @ObservedObject var cal = CalendarStore.shared
+
+    private static let dayStart = 7.0, dayEnd = 23.0
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+            let p = progress(at: ctx.date)
+            let color = tint(at: ctx.date)
+            ZStack {
+                NotchOutline(radius: radius).stroke(Color.white.opacity(0.07), lineWidth: 1.5)
+                NotchOutline(radius: radius)
+                    .trim(from: 0, to: p)
+                    .stroke(color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+            }
+            .animation(.easeInOut(duration: 0.6), value: p)
+        }
+        .allowsHitTesting(false)
+        .help("Day progress")
+    }
+
+    private func progress(at now: Date) -> CGFloat {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: now)
+        let h = Double(c.hour ?? 0) + Double(c.minute ?? 0) / 60
+        return CGFloat(min(1, max(0, (h - Self.dayStart) / (Self.dayEnd - Self.dayStart))))
+    }
+
+    /// Soft white normally; orange → red over the last 60 minutes before the next timed event.
+    private func tint(at now: Date) -> Color {
+        guard let next = cal.upcoming.first(where: { !$0.isAllDay && $0.startDate > now }) else {
+            return Color.white.opacity(0.45)
+        }
+        let minutes = next.startDate.timeIntervalSince(now) / 60
+        guard minutes <= 60 else { return Color.white.opacity(0.45) }
+        let k = 1 - minutes / 60 // 0 an hour out → 1 at start time
+        return Color(hue: 0.08 * (1 - k), saturation: 0.85, brightness: 1)
+    }
+}
+
 struct RootView: View {
     @EnvironmentObject var state: NotchState
     @ObservedObject var tasks = TasksStore.shared
@@ -34,6 +101,7 @@ struct RootView: View {
     @ObservedObject var music = NowPlaying.shared
 
     private var showMusic: Bool { music.hasTrack && music.isPlaying }
+    @AppStorage("dayRing") private var dayRing = true
     /// Open content stays mounted until the close animation finishes, so it never pops or re-lays out mid-animation.
     @ViewState private var contentMounted = false
 
@@ -90,6 +158,12 @@ struct RootView: View {
                 }
                 .frame(width: size.width, height: size.height, alignment: .top)
                 .clipShape(NotchShape(radius: radius))
+
+                if !state.isOpen && state.peek == nil && dayRing {
+                    DayRing(radius: radius)
+                        .frame(width: size.width, height: size.height)
+                        .transition(.opacity)
+                }
             }
             .frame(width: size.width, height: size.height)
             Spacer(minLength: 0)

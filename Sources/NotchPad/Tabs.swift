@@ -69,6 +69,9 @@ struct HomeView: View {
                             .buttonStyle(.plain)
                         Text(t.title).font(.system(size: 12.5)).lineLimit(1)
                         Spacer()
+                        if let text = t.dueText {
+                            Text(text).font(.system(size: 10)).foregroundStyle(t.isOverdue ? Color.red.opacity(0.9) : .secondary)
+                        }
                         if t.remind { Image(systemName: "bell.fill").font(.system(size: 9)).foregroundStyle(accent) }
                     }
                 }
@@ -423,22 +426,36 @@ struct TasksView: View {
     @ObservedObject var store = TasksStore.shared
     @ViewState private var newTitle = ""
     @ViewState private var remind = true
+    @ViewState private var dueOn = false
+    @ViewState private var due = DueEditor.defaultDate
+    @ViewState private var hasTime = false
+    /// Task whose due date is being edited inline.
+    @ViewState private var editing: UUID?
+    @ViewState private var editDue = Date()
+    @ViewState private var editHasTime = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 TextField("What needs doing?", text: $newTitle).fieldStyle().onSubmit(add)
+                Toggle(isOn: $dueOn) { Label("Due", systemImage: "calendar") }
+                    .toggleStyle(.button)
+                    .font(.system(size: 11.5))
+                    .help("Set a due date or time — you get a notification then")
                 Toggle(isOn: $remind) { Label("Hourly", systemImage: "bell") }
                     .toggleStyle(.button)
                     .font(.system(size: 11.5))
                     .help("Remind me every hour until it's done")
                 PillButton(title: "Add", icon: "plus", prominent: true, action: add)
             }
+            if dueOn {
+                DueEditor(date: $due, hasTime: $hasTime)
+            }
             ScrollView {
                 VStack(spacing: 4) {
                     ForEach(store.tasks) { t in row(t) }
                     if store.tasks.isEmpty {
-                        Text("No tasks. Add one above — open tasks with 🔔 nudge you every hour.")
+                        Text("No tasks. Add one above — 📅 sets a due date/time, 🔔 nudges you every hour.")
                             .font(.system(size: 12)).foregroundStyle(.secondary).padding(.top, 20)
                     }
                 }
@@ -455,38 +472,123 @@ struct TasksView: View {
     }
 
     private func add() {
-        store.add(newTitle, remind: remind)
+        store.add(newTitle, remind: remind, due: dueOn ? due : nil, hasTime: hasTime)
         newTitle = ""
+        dueOn = false
+        due = DueEditor.defaultDate
+        hasTime = false
     }
 
     private func row(_ t: TaskItem) -> some View {
-        HStack(spacing: 10) {
-            Button { store.toggleDone(t.id) } label: {
-                Image(systemName: t.done ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(t.done ? accent : .white.opacity(0.7))
-                    .font(.system(size: 14))
-            }
-            .buttonStyle(.plain)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(t.title).font(.system(size: 12.5)).strikethrough(t.done).foregroundStyle(t.done ? .secondary : .primary)
-                if let next = t.nextReminder {
-                    Text("next reminder \(next.formatted(date: .omitted, time: .shortened))")
-                        .font(.system(size: 10)).foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-            if !t.done {
-                Button { store.toggleRemind(t.id) } label: {
-                    Image(systemName: t.remind ? "bell.fill" : "bell.slash").foregroundStyle(t.remind ? accent : .secondary)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Button { store.toggleDone(t.id) } label: {
+                    Image(systemName: t.done ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(t.done ? accent : .white.opacity(0.7))
+                        .font(.system(size: 14))
                 }
                 .buttonStyle(.plain)
-                .help(t.remind ? "Stop hourly reminders" : "Remind hourly")
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(t.title).font(.system(size: 12.5)).strikethrough(t.done).foregroundStyle(t.done ? .secondary : .primary)
+                    HStack(spacing: 8) {
+                        if let text = t.dueText {
+                            Label(t.isOverdue ? "Overdue · \(text)" : "Due \(text)", systemImage: "calendar")
+                                .foregroundStyle(t.isOverdue ? Color.red.opacity(0.9) : accent)
+                        }
+                        if let next = t.nextReminder {
+                            Text("next reminder \(next.formatted(date: .omitted, time: .shortened))")
+                        }
+                    }
+                    .font(.system(size: 10)).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if !t.done {
+                    Button { toggleEditing(t) } label: {
+                        Image(systemName: t.due == nil ? "calendar.badge.plus" : "calendar").foregroundStyle(t.due == nil ? .secondary : accent)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Set due date")
+                    Button { store.toggleRemind(t.id) } label: {
+                        Image(systemName: t.remind ? "bell.fill" : "bell.slash").foregroundStyle(t.remind ? accent : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(t.remind ? "Stop hourly reminders" : "Remind hourly")
+                }
+                Button { store.delete(t.id) } label: { Image(systemName: "trash").foregroundStyle(.secondary) }
+                    .buttonStyle(.plain)
             }
-            Button { store.delete(t.id) } label: { Image(systemName: "trash").foregroundStyle(.secondary) }
-                .buttonStyle(.plain)
+            if editing == t.id {
+                HStack(spacing: 8) {
+                    DueEditor(date: $editDue, hasTime: $editHasTime)
+                    PillButton(title: "Save", prominent: true) {
+                        store.setDue(t.id, editDue, hasTime: editHasTime)
+                        editing = nil
+                    }
+                    if t.due != nil {
+                        PillButton(title: "Remove") {
+                            store.setDue(t.id, nil, hasTime: false)
+                            editing = nil
+                        }
+                    }
+                }
+                .padding(.leading, 24)
+            }
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
         .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.06)))
+    }
+
+    private func toggleEditing(_ t: TaskItem) {
+        if editing == t.id { editing = nil; return }
+        editDue = t.due ?? DueEditor.defaultDate
+        editHasTime = t.dueHasTime ?? false
+        editing = t.id
+    }
+}
+
+/// Date (and optional time) picker with quick picks. Inline fields only — popovers would
+/// leave the notch panel and make it close.
+struct DueEditor: View {
+    @Binding var date: Date
+    @Binding var hasTime: Bool
+
+    /// The next whole hour from now.
+    static var defaultDate: Date {
+        let cal = Calendar.current
+        let hour = cal.dateInterval(of: .hour, for: Date())!.end
+        return hour
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            chip("Today") { setDay(0) }
+            chip("Tomorrow") { setDay(1) }
+            chip("In 1h") { date = Date().addingTimeInterval(3600); hasTime = true }
+            DatePicker("", selection: $date, displayedComponents: hasTime ? [.date, .hourAndMinute] : [.date])
+                .labelsHidden()
+                .datePickerStyle(.field)
+                .font(.system(size: 11.5))
+                .fixedSize()
+            Toggle("Time", isOn: $hasTime)
+                .toggleStyle(.checkbox)
+                .font(.system(size: 11.5))
+                .help("Off: due that day (notification at 9 AM). On: notification at that exact time.")
+        }
+    }
+
+    private func setDay(_ offset: Int) {
+        let cal = Calendar.current
+        let day = cal.date(byAdding: .day, value: offset, to: Date())!
+        let time = cal.dateComponents([.hour, .minute], from: date)
+        date = cal.date(bySettingHour: time.hour ?? 9, minute: time.minute ?? 0, second: 0, of: day) ?? day
+    }
+
+    private func chip(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .buttonStyle(.plain)
+            .font(.system(size: 11, weight: .medium))
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(Capsule().fill(Color.white.opacity(0.1)))
     }
 }
 
@@ -534,7 +636,9 @@ struct CodeView: View {
             }
             .frame(height: 28)
 
-            if let s = term.selected {
+            if let s = term.selected, s.poppedOut {
+                PoppedOutPlaceholder(session: s)
+            } else if let s = term.selected {
                 TerminalRepresentable(session: s)
                     .id(s.id)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -704,6 +808,28 @@ private struct ActivityDot: View {
     }
 }
 
+/// Shown in the notch while a chat lives in its own window.
+private struct PoppedOutPlaceholder: View {
+    @ObservedObject var session: TerminalSession
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "macwindow.on.rectangle").font(.system(size: 28)).foregroundStyle(accent)
+            Text("\(session.name) is open in its own window").font(.system(size: 13, weight: .medium))
+            HStack {
+                PillButton(title: "Show window", icon: "macwindow") { TerminalHost.shared.popOut(session) }
+                PillButton(title: "Bring back to notch", icon: "arrow.down.right.and.arrow.up.left", prominent: true) {
+                    TerminalHost.shared.dockBack(session)
+                }
+            }
+            Text("Closing that window also brings it back here — the chat keeps running.")
+                .font(.system(size: 10.5)).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.05)))
+    }
+}
+
 /// Restart / continue / stop for the selected chat.
 struct SessionControls: View {
     @ObservedObject var session: TerminalSession
@@ -720,6 +846,8 @@ struct SessionControls: View {
                 Button { session.stop() } label: { Image(systemName: "stop.fill") }
                     .help("Stop this chat's process")
             }
+            Button { TerminalHost.shared.popOut(session) } label: { Image(systemName: "macwindow.badge.plus") }
+                .help("Open this chat in its own window")
         }
         .buttonStyle(.plain)
         .font(.system(size: 12))

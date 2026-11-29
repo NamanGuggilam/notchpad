@@ -4,7 +4,7 @@ import SwiftTerm
 import SwiftUI
 
 /// One tab in the Claude panel: a live terminal running `claude` (or a plain shell) in a folder. Stays alive across tab switches and open/close.
-final class TerminalSession: NSObject, ObservableObject, Identifiable, LocalProcessTerminalViewDelegate {
+final class TerminalSession: NSObject, ObservableObject, Identifiable, LocalProcessTerminalViewDelegate, NSWindowDelegate {
     let id = UUID()
     let directory: String
     let number: Int
@@ -21,6 +21,14 @@ final class TerminalSession: NSObject, ObservableObject, Identifiable, LocalProc
     var needsStart = false
     /// Text to type into claude's prompt once it's up (e.g. paths of files dropped on the notch).
     var pendingInput: String?
+    /// Living in its own window instead of the notch.
+    @Published var poppedOut = false
+    var window: NSWindow?
+
+    /// Closing the pop-out window docks the chat back into the notch (it keeps running).
+    func windowWillClose(_ notification: Notification) {
+        TerminalHost.shared.dockBack(self)
+    }
 
     /// Types text into the terminal as a paste (bracketed when the app asked for it), without pressing Enter.
     func paste(_ text: String) {
@@ -44,7 +52,7 @@ final class TerminalSession: NSObject, ObservableObject, Identifiable, LocalProc
     var cancellables = Set<AnyCancellable>()
 
     let view: LocalProcessTerminalView = {
-        let v = LocalProcessTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 300))
+        let v = NotchTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 300))
         v.font = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
         v.nativeBackgroundColor = NSColor(white: 0.06, alpha: 1)
         v.nativeForegroundColor = NSColor(white: 0.92, alpha: 1)
@@ -196,8 +204,13 @@ final class TerminalHost: ObservableObject {
             .store(in: &session.cancellables)
         session.$activity.sink { [weak self] _ in DispatchQueue.main.async { self?.refreshSummary() } }
             .store(in: &session.cancellables)
-        session.$customName.dropFirst().sink { [weak self] _ in DispatchQueue.main.async { self?.save() } }
-            .store(in: &session.cancellables)
+        session.$customName.dropFirst().sink { [weak self, weak session] _ in
+            DispatchQueue.main.async {
+                self?.save()
+                if let session { session.window?.title = session.name }
+            }
+        }
+        .store(in: &session.cancellables)
     }
 
     // MARK: Persistence (chats come back after NotchPad relaunches)
@@ -239,6 +252,11 @@ final class TerminalHost: ObservableObject {
 
     func close(_ id: UUID) {
         guard let i = sessions.firstIndex(where: { $0.id == id }) else { return }
+        if let w = sessions[i].window {
+            w.delegate = nil
+            w.close()
+            sessions[i].window = nil
+        }
         sessions[i].stop()
         sessions.remove(at: i)
         if selectedID == id {
@@ -256,6 +274,55 @@ final class TerminalHost: ObservableObject {
         selected?.startIfNeeded()
         selected?.focus()
         save()
+    }
+
+    // MARK: Pop-out windows
+
+    /// Moves the chat's live terminal into its own resizable window.
+    func popOut(_ s: TerminalSession) {
+        if let w = s.window {
+            NSApp.activate()
+            w.makeKeyAndOrderFront(nil)
+            return
+        }
+        s.startIfNeeded()
+        s.poppedOut = true // the notch shows a placeholder instead
+        do {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
+                             styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                             backing: .buffered, defer: false)
+            w.title = s.name
+            w.appearance = NSAppearance(named: .darkAqua)
+            w.backgroundColor = NSColor(white: 0.06, alpha: 1)
+            w.isReleasedWhenClosed = false
+            w.minSize = NSSize(width: 420, height: 260)
+            let container = NSView(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
+            s.view.removeFromSuperview()
+            s.view.frame = container.bounds.insetBy(dx: 6, dy: 4)
+            s.view.autoresizingMask = [.width, .height]
+            container.addSubview(s.view)
+            w.contentView = container
+            w.center()
+            w.delegate = s
+            s.window = w
+            NotchController.shared.close()
+            NSApp.activate()
+            w.makeKeyAndOrderFront(nil)
+            w.makeFirstResponder(s.view)
+        }
+    }
+
+    /// Puts a popped-out chat back into the notch.
+    func dockBack(_ s: TerminalSession) {
+        guard s.poppedOut else { return }
+        if let w = s.window {
+            w.delegate = nil
+            s.view.removeFromSuperview()
+            w.close()
+        }
+        s.window = nil
+        s.poppedOut = false
+        selectedID = s.id
     }
 
     /// Opens the notch on a specific chat (used when you act on a status peek).
@@ -365,8 +432,65 @@ final class TerminalHost: ObservableObject {
     }
 }
 
+/// Terminal whose ⌘V also handles what's on the clipboard besides text:
+/// an image (e.g. a screenshot) is handed to Claude Code as Ctrl+V, which makes it attach the clipboard image;
+/// copied files paste as escaped paths.
+final class NotchTerminalView: LocalProcessTerminalView {
+    private static let imageTypes: [NSPasteboard.PasteboardType] = [
+        .png, .tiff, .init("public.jpeg"), .init("public.heic"), .init("com.compuserve.gif"), .init("org.webmproject.webp"),
+    ]
+
+    override func paste(_ sender: Any) {
+        let pb = NSPasteboard.general
+        let text = pb.string(forType: .string)
+        if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+            send(txt: TerminalHost.pathsText(urls))
+        } else if pb.availableType(from: Self.imageTypes) != nil, !Self.isRealText(text) {
+            // Browsers' "Copy Image" also put the image's URL (or nothing useful) on the clipboard as text;
+            // the image is what you meant. Ctrl+V makes Claude Code read the image straight off the clipboard.
+            send(txt: "\u{16}")
+        } else if text != nil {
+            super.paste(sender)
+        }
+    }
+
+    /// Text worth pasting over an image: not empty and not just a lone URL tagging along with a copied image.
+    private static func isRealText(_ s: String?) -> Bool {
+        guard let t = s?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return false }
+        if !t.contains(where: \.isWhitespace), let scheme = URL(string: t)?.scheme?.lowercased(),
+           ["http", "https", "file", "data", "blob"].contains(scheme) {
+            return false
+        }
+        return true
+    }
+
+    /// Claude Code captures the mouse and copies its own selections (copy-on-select, via OSC 52). Then the
+    /// terminal has no selection of its own, and plain `copy` would overwrite that with an empty string.
+    override func copy(_ sender: Any) {
+        guard let sel = selection, sel.active, !sel.getSelectedText().isEmpty else { return }
+        super.copy(sender)
+    }
+}
+
+/// Hosts a chat's terminal inside a holder view, so when SwiftUI tears this down it removes the holder,
+/// never the terminal itself (which may already have moved into a pop-out window).
 struct TerminalRepresentable: NSViewRepresentable {
     let session: TerminalSession
-    func makeNSView(context: Context) -> LocalProcessTerminalView { session.view }
-    func updateNSView(_ nsView: LocalProcessTerminalView, context: Context) {}
+
+    func makeNSView(context: Context) -> NSView {
+        let holder = NSView()
+        attach(to: holder)
+        return holder
+    }
+
+    func updateNSView(_ holder: NSView, context: Context) {
+        if !session.poppedOut, session.view.superview !== holder { attach(to: holder) }
+    }
+
+    private func attach(to holder: NSView) {
+        session.view.removeFromSuperview()
+        session.view.frame = holder.bounds
+        session.view.autoresizingMask = [.width, .height]
+        holder.addSubview(session.view)
+    }
 }

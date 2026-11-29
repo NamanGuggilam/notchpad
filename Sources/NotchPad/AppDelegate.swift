@@ -31,6 +31,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 NotchController.shared.open(tab: .home, focus: true)
                 let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "q" }?.value
                 if let q { AskStore.shared.ask(q) }
+            } else if url.host == "claude", url.lastPathComponent == "popout" { // notchpad://claude/popout
+                let host = TerminalHost.shared
+                if let s = host.selected { host.popOut(s) } else { host.popOut(host.add()) }
             } else if url.host == "claude", url.lastPathComponent == "toggle-size" { // notchpad://claude/toggle-size
                 NotchController.shared.open(tab: .code, focus: true)
                 let state = NotchController.shared.state
@@ -64,6 +67,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let menu = NSMenu()
         menu.addItem(withTitle: "Open NotchPad  (⌥⌘N)", action: #selector(openPad), keyEquivalent: "").target = self
         menu.addItem(.separator())
+        let ring = menu.addItem(withTitle: "Day Progress Ring", action: #selector(toggleDayRing(_:)), keyEquivalent: "")
+        ring.target = self
+        ring.state = UserDefaults.standard.object(forKey: "dayRing") as? Bool ?? true ? .on : .off
         let login = menu.addItem(withTitle: "Launch at Login", action: #selector(toggleLogin(_:)), keyEquivalent: "")
         login.target = self
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
@@ -74,6 +80,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     @objc private func openPad() { NotchController.shared.open(tab: .home, focus: true) }
+
+    @objc private func toggleDayRing(_ sender: NSMenuItem) {
+        let on = !(UserDefaults.standard.object(forKey: "dayRing") as? Bool ?? true)
+        UserDefaults.standard.set(on, forKey: "dayRing")
+        sender.state = on ? .on : .off
+    }
 
     @objc private func toggleLogin(_ sender: NSMenuItem) {
         do {
@@ -88,15 +100,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         sender.state = SMAppService.mainApp.status == .enabled ? .on : .off
     }
 
-    // MARK: Global hotkey ⌥⌘N (Carbon hotkeys need no Accessibility permission)
+    // MARK: Global hotkeys ⌥⌘N (toggle) and ⌥⌘E (equation snap); Carbon hotkeys need no Accessibility permission
+
+    private var snapHotKeyRef: EventHotKeyRef?
 
     private func registerHotKey() {
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-            DispatchQueue.main.async { NotchController.shared.toggleFromHotKey() }
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            var hk = EventHotKeyID()
+            GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                              nil, MemoryLayout<EventHotKeyID>.size, nil, &hk)
+            DispatchQueue.main.async {
+                if hk.id == 2 { EquationSnap.start() } else { NotchController.shared.toggleFromHotKey() }
+            }
             return noErr
         }, 1, &spec, nil, nil)
-        let id = EventHotKeyID(signature: OSType(0x4E504144), id: 1) // 'NPAD'
-        RegisterEventHotKey(UInt32(kVK_ANSI_N), UInt32(cmdKey | optionKey), id, GetApplicationEventTarget(), 0, &hotKeyRef)
+        let sig = OSType(0x4E504144) // 'NPAD'
+        RegisterEventHotKey(UInt32(kVK_ANSI_N), UInt32(cmdKey | optionKey), EventHotKeyID(signature: sig, id: 1),
+                            GetApplicationEventTarget(), 0, &hotKeyRef)
+        RegisterEventHotKey(UInt32(kVK_ANSI_E), UInt32(cmdKey | optionKey), EventHotKeyID(signature: sig, id: 2),
+                            GetApplicationEventTarget(), 0, &snapHotKeyRef)
     }
 }
