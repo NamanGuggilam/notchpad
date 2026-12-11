@@ -99,8 +99,10 @@ struct RootView: View {
     @ObservedObject var timer = FocusTimer.shared
     @ObservedObject var term = TerminalHost.shared
     @ObservedObject var music = NowPlaying.shared
+    @ObservedObject var zen = ZenState.shared
 
-    private var showMusic: Bool { music.hasTrack && music.isPlaying }
+    // Zen: the closed notch stays plain (no music ears).
+    private var showMusic: Bool { music.hasTrack && music.isPlaying && !zen.on }
     @AppStorage("dayRing") private var dayRing = true
     /// Open content stays mounted until the close animation finishes, so it never pops or re-lays out mid-animation.
     @ViewState private var contentMounted = false
@@ -414,10 +416,13 @@ private struct DropZone: View {
 
 struct TabBar: View {
     @EnvironmentObject var state: NotchState
+    @ObservedObject var zen = ZenState.shared
 
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(NotchTab.allCases) { tab in
+            if zen.on { Image(systemName: "leaf.fill").font(.system(size: 11)).foregroundStyle(.green).help("Zen is on") }
+            // Zen keeps only the tabs for working.
+            ForEach(zen.on ? ZenState.tabs : NotchTab.allCases) { tab in
                 Button {
                     withAnimation(.easeInOut(duration: 0.15)) { state.tab = tab }
                 } label: {

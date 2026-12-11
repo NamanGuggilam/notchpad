@@ -3,8 +3,10 @@ import SwiftUI
 import Carbon
 import ServiceManagement
 import UserNotifications
+import Combine
 
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    private var zenWatch: AnyCancellable?
     private var statusItem: NSStatusItem?
     private var hotKeyRef: EventHotKeyRef?
 
@@ -14,6 +16,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
         TerminalHost.shared.restore()
         NotchController.shared.start()
+        // Zen (flipped from the Ledge dock): go to the Focus tab when it turns on.
+        zenWatch = ZenState.shared.$on.dropFirst().removeDuplicates().sink { on in
+            if on { NotchController.shared.state.tab = .timer } else if !NotchTab.allCases.contains(NotchController.shared.state.tab) { NotchController.shared.state.tab = .home }
+        }
+        if ZenState.shared.on, !ZenState.tabs.contains(NotchController.shared.state.tab) { NotchController.shared.state.tab = .timer }
         TasksStore.shared.startReminderLoop()
         ClipboardStore.shared.start()
         NowPlaying.shared.start()
