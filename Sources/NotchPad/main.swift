@@ -5,6 +5,8 @@ if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "--hook" {
     ClaudeHooks.relay(event: CommandLine.arguments[2])
 }
 
+if CommandLine.arguments.contains("--drop-test") { DropReader.selfTest() }
+
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate

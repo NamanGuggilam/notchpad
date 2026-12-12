@@ -53,6 +53,7 @@ final class TerminalSession: NSObject, ObservableObject, Identifiable, LocalProc
 
     let view: LocalProcessTerminalView = {
         let v = NotchTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 300))
+        v.registerForDraggedTypes(DropReader.types)
         v.font = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
         v.nativeBackgroundColor = NSColor(white: 0.06, alpha: 1)
         v.nativeForegroundColor = NSColor(white: 0.92, alpha: 1)
@@ -460,6 +461,23 @@ final class NotchTerminalView: LocalProcessTerminalView {
         if !t.contains(where: \.isWhitespace), let scheme = URL(string: t)?.scheme?.lowercased(),
            ["http", "https", "file", "data", "blob"].contains(scheme) {
             return false
+        }
+        return true
+    }
+
+    /// Dropping files or a picture straight onto the chat (in the notch or a popped-out window) pastes their paths.
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        DropReader.canRead(sender.draggingPasteboard) ? .copy : []
+    }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let pb = sender.draggingPasteboard
+        guard DropReader.canRead(pb) else { return false }
+        DropReader.read(pb) { [weak self] urls in
+            guard let self, !urls.isEmpty else { return }
+            let text = TerminalHost.pathsText(urls)
+            self.send(txt: self.getTerminal().bracketedPasteMode ? "\u{1b}[200~" + text + "\u{1b}[201~" : text)
+            self.window?.makeKeyAndOrderFront(nil)
+            self.window?.makeFirstResponder(self)
         }
         return true
     }

@@ -398,20 +398,21 @@ private struct DropZone: View {
         )
         .scaleEffect(targeted ? 1.02 : 1)
         .animation(.spring(response: 0.25, dampingFraction: 0.8), value: targeted)
-        .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
-            var urls = [URL]()
-            let group = DispatchGroup()
-            for p in providers {
-                group.enter()
-                _ = p.loadObject(ofClass: URL.self) { url, _ in
-                    if let url { DispatchQueue.main.async { urls.append(url) } }
-                    group.leave()
-                }
-            }
-            group.notify(queue: .main) { onDrop(urls) }
-            return true
-        }
+        .overlay(DropCatcher(onTarget: { targeted = $0 }, onDrop: onDrop))
     }
+}
+
+private struct DropCatcher: NSViewRepresentable {
+    let onTarget: (Bool) -> Void
+    let onDrop: ([URL]) -> Void
+
+    func makeNSView(context: Context) -> DropCatcherView {
+        let v = DropCatcherView()
+        v.registerForDraggedTypes(DropReader.types)
+        v.onTarget = onTarget; v.onDrop = onDrop
+        return v
+    }
+    func updateNSView(_ v: DropCatcherView, context: Context) { v.onTarget = onTarget; v.onDrop = onDrop }
 }
 
 struct TabBar: View {

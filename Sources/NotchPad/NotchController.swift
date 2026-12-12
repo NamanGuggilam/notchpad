@@ -115,7 +115,7 @@ final class NotchController {
             dragging = false
             lastDragCount = dragPasteboard.changeCount
         }
-        let fileDrag = dragging && (dragPasteboard.types?.contains(.fileURL) ?? false)
+        let fileDrag = dragging && DropReader.canRead(dragPasteboard)
         if fileDrag != state.fileDragActive {
             withAnimation(.easeOut(duration: 0.15)) { state.fileDragActive = fileDrag }
         }
