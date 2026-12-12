@@ -27,14 +27,14 @@ final class AskStore: ObservableObject {
     private var sessionID: String?
     private var buffer = Data()
 
-    private static let workDir: URL = {
+    static let workDir: URL = {
         let url = Storage.dir.appendingPathComponent("ask", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }()
 
     /// Locate the claude binary without running the user's (chatty) interactive shell config.
-    private static let claudePath: String? = {
+    static let claudePath: String? = {
         let candidates = ["~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
             .map { NSString(string: $0).expandingTildeInPath }
         if let hit = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) { return hit }

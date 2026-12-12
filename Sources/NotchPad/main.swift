@@ -5,6 +5,9 @@ if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "--hook" {
     ClaudeHooks.relay(event: CommandLine.arguments[2])
 }
 
+// `NotchPad --sidekick-mcp`: the helper Claude talks to during a Sidekick run; it only relays to the running app.
+if CommandLine.arguments.contains("--sidekick-mcp") { SidekickRelay.run() }
+if CommandLine.arguments.contains("--sidekick-test") { exit(Sidekick.selfTest() ? 0 : 1) }
 if CommandLine.arguments.contains("--drop-test") { DropReader.selfTest() }
 if CommandLine.arguments.contains("--zen-test") { ZenState.selfTest() }
 if CommandLine.arguments.contains("--plan-test") { exit(PlanStore.selfTest() ? 0 : 1) }

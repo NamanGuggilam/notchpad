@@ -3,12 +3,12 @@ import Combine
 import SwiftUI
 
 enum NotchTab: String, CaseIterable, Identifiable {
-    case clock, home, calendar, notes, tasks, code, clipboard, timer, shelf
+    case clock, home, calendar, notes, tasks, code, sidekick, clipboard, timer, shelf
     var id: String { rawValue }
 
     /// The pages you scroll through, in order. The clock is where the notch opens. (Focus and Calendar are no
     /// longer pages: today's calendar and plan are on Tasks.)
-    static let pages: [NotchTab] = [.clock, .notes, .tasks, .code, .home, .shelf, .clipboard]
+    static let pages: [NotchTab] = [.clock, .notes, .tasks, .code, .sidekick, .home, .shelf, .clipboard]
 
     /// The page `by` steps along; stays put at either end.
     static func step(from tab: NotchTab, by: Int, in pages: [NotchTab]) -> NotchTab {
@@ -24,6 +24,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
         case .notes: "Notes"
         case .tasks: "Tasks"
         case .code: "Claude"
+        case .sidekick: "Sidekick"
         case .clipboard: "Clipboard"
         case .timer: "Focus"
         case .shelf: "Shelf"
@@ -38,6 +39,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
         case .notes: "note.text"
         case .tasks: "checklist"
         case .code: "terminal"
+        case .sidekick: "cursorarrow.rays"
         case .clipboard: "doc.on.clipboard"
         case .timer: "timer"
         case .shelf: "tray"
