@@ -162,6 +162,11 @@ final class PlanStore: ObservableObject {
         st.tab = .code
         st.codeExpanded = true
         check("claude page: opens at its full size, on a card of its own", st.openSize == st.codeFullSize && st.openSize.width > NotchState.normalSize.width && OpenContent.slot(.code) == .code && OpenContent.slot(.clock) == .clock && OpenContent.slot(.notes) == .page && OpenContent.slot(.tasks) == .page)
+        check("clicks: the menu bar beside the notch is not part of the open notch; the card and side buttons are", {
+            let open = NSRect(x: 380, y: 470, width: 680, height: 430), notch = NSRect(x: 620, y: 868, width: 200, height: 32)
+            let at = { (x: CGFloat, y: CGFloat) in NotchController.openRegion(contains: NSPoint(x: x, y: y), open: open, notch: notch, reach: 66) }
+            return at(720, 880) && !at(450, 880) && !at(1000, 890) && at(450, 700) && at(340, 800) && !at(200, 700) && !at(720, 400)
+        }())
         check("other notch app: its open panel is told from its resting notch", NotchController.isOpenPanel(owner: "another notch app", layer: 26, width: 520, height: 180) && !NotchController.isOpenPanel(owner: "another notch app", layer: 26, width: 179, height: 34) && !NotchController.isOpenPanel(owner: "another notch app", layer: 0, width: 1100, height: 832) && !NotchController.isOpenPanel(owner: "Lumen", layer: 26, width: 520, height: 180))
         check("pages: the clock page is the small one", NotchState.clockSize.width < NotchState.normalSize.width / 2 && NotchState.clockSize.height < NotchState.normalSize.height * 0.6)
         return ok

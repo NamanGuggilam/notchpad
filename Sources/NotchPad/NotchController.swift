@@ -221,6 +221,7 @@ final class NotchController {
             self.trackFileDrag()
             self.yieldToOtherNotchApp()
             let p = NSEvent.mouseLocation
+            self.syncClickThrough(p)
             if p != self.lastPointer {
                 self.lastPointer = p
                 self.mouseMoved()
@@ -427,12 +428,35 @@ final class NotchController {
         if otherPanelShowing, state.isOpen, !state.pinned { close() }
     }
 
+    /// Is the pointer on the open notch: the notch itself, the floating buttons, the page's card or the round side
+    /// buttons? The menu bar on either side of the notch is not part of it, so its icons stay clickable.
+    private func openRegionContains(_ p: NSPoint) -> Bool {
+        Self.openRegion(contains: p, open: shapeRect(open: true), notch: shapeRect(open: false), reach: SideButtons.reach)
+    }
+
+    static func openRegion(contains p: NSPoint, open: NSRect, notch: NSRect, reach: CGFloat) -> Bool {
+        // The menu bar's strip (level with the notch): only the notch's own shape counts.
+        if p.y >= notch.minY { return p.x >= notch.minX - 4 && p.x <= notch.maxX + 4 && p.y <= notch.maxY + 4 }
+        return open.insetBy(dx: -12 - reach, dy: -12).contains(p)
+    }
+
+    /// The window is as big as the biggest page, so it takes clicks only while the pointer is on the open notch;
+    /// everywhere else they go to whatever is underneath. Kept in step on every tick, moved or not.
+    private func syncClickThrough(_ p: NSPoint) {
+        guard state.isOpen else {
+            if !panel.ignoresMouseEvents { panel.ignoresMouseEvents = true }
+            return
+        }
+        guard NSEvent.pressedMouseButtons == 0 else { return } // not in the middle of a click or a drag
+        let inside = openRegionContains(p)
+        if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
+    }
+
     private func mouseMoved() {
         let p = NSEvent.mouseLocation
         if state.isOpen {
-            let inside = shapeRect(open: true).insetBy(dx: -12 - SideButtons.reach, dy: -12).contains(p) // the round buttons count as inside
-            // The window is bigger than a small page: outside the page it lets clicks through to what is under it.
-            if NSEvent.pressedMouseButtons == 0, panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
+            let inside = openRegionContains(p)
+            syncClickThrough(p)
             if inside {
                 hoverArmed = true
                 closeWork?.cancel()
@@ -464,7 +488,8 @@ final class NotchController {
         let fit = Self.grown(panel.frame.size, toFit: windowSize(for: largestOpenSize))
         if fit != panel.frame.size { layout(windowSize: fit) }
         withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { state.isOpen = true }
-        panel.ignoresMouseEvents = false
+        // Opened by a key or a link with the pointer elsewhere: the window must not swallow clicks out there.
+        panel.ignoresMouseEvents = focus ? false : !openRegionContains(NSEvent.mouseLocation)
         if focus { panel.makeKey() }
         action?()
     }
