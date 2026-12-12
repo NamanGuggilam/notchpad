@@ -113,6 +113,7 @@ final class PlanStore: ObservableObject {
         check("pages: the clock is first; Focus and Calendar are gone", NotchTab.pages.first == .clock && !NotchTab.pages.contains(.timer) && !NotchTab.pages.contains(.calendar))
         check("pages: scrolling steps and stops at the ends", NotchTab.step(from: .clock, by: 1, in: NotchTab.pages) == .notes && NotchTab.step(from: .clock, by: -1, in: NotchTab.pages) == .clock && NotchTab.step(from: NotchTab.pages.last!, by: 1, in: NotchTab.pages) == NotchTab.pages.last!)
         check("scroll: a gesture is a page turn on the clock, or when clearly sideways", NotchController.scrollMode(onClock: true, x: 0, y: -8) == .page && NotchController.scrollMode(onClock: false, x: -12, y: 2) == .page && NotchController.scrollMode(onClock: false, x: 2, y: -12) == .pass && NotchController.scrollMode(onClock: false, x: 2, y: 1) == .undecided)
+        check("window: only grows while open", NotchController.grown(CGSize(width: 1100, height: 700), toFit: CGSize(width: 400, height: 460)) == CGSize(width: 1100, height: 700) && NotchController.grown(CGSize(width: 400, height: 460), toFit: CGSize(width: 800, height: 400)) == CGSize(width: 800, height: 460))
         check("pages: the clock page is the small one", NotchState.clockSize.width < NotchState.normalSize.width / 2 && NotchState.clockSize.height < NotchState.normalSize.height / 2)
         return ok
     }

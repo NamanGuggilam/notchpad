@@ -148,6 +148,10 @@ final class NotchController {
     private func windowSize(for open: CGSize) -> CGSize {
         CGSize(width: Self.windowWidth(open: open.width), height: max(460, open.height + 40))
     }
+    /// The window size that fits both what it is now and what is needed: never smaller in either direction.
+    static func grown(_ now: CGSize, toFit target: CGSize) -> CGSize {
+        CGSize(width: max(now.width, target.width), height: max(now.height, target.height))
+    }
     /// Room for the panel, the round buttons on both sides, and the shadow.
     static func windowWidth(open: CGFloat) -> CGFloat { open + SideButtons.reach * 2 + 40 }
 
@@ -180,12 +184,13 @@ final class NotchController {
             .sink { [weak self] _, _ in
                 guard let self else { return }
                 self.hoverArmed = false
+                // While open the window only ever grows: shrinking it under a page that is on screen moved the
+                // card off-centre for a moment (or left it there). It goes back to size after the notch closes.
                 let target = self.windowSize(for: self.state.openSize)
-                if target.width >= self.panel.frame.width && target.height >= self.panel.frame.height {
-                    self.layout(windowSize: target)
-                } else {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in self?.layout() }
-                }
+                let now = self.panel.frame.size
+                let grown = Self.grown(now, toFit: target)
+                if grown != now { self.layout(windowSize: grown) }
+                else if !self.state.isOpen { self.layout() }
             }
             .store(in: &cancellables)
 
@@ -408,6 +413,8 @@ final class NotchController {
         let action = state.peek?.action
         state.peek = nil
         hoverArmed = false
+        let fit = Self.grown(panel.frame.size, toFit: windowSize(for: state.openSize))
+        if fit != panel.frame.size { layout(windowSize: fit) }
         withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { state.isOpen = true }
         panel.ignoresMouseEvents = false
         if focus { panel.makeKey() }
@@ -422,6 +429,11 @@ final class NotchController {
         closedAt = Date()
         withAnimation(.spring(response: 0.32, dampingFraction: 1)) { state.isOpen = false }
         panel.ignoresMouseEvents = true
+        // Back to the size of the page it will open on, once the closing animation is over.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, !self.state.isOpen else { return }
+            self.layout()
+        }
         if panel.isKeyWindow {
             panel.resignKey()
             // Hand keyboard focus back to whatever app was in front.

@@ -120,7 +120,7 @@ struct RootView: View {
     /// Open content stays mounted until the close animation finishes, so it never pops or re-lays out mid-animation.
     @ViewState private var contentMounted = false
 
-    private var radius: CGFloat { state.peek != nil ? 16 : 10 }
+    private var radius: CGFloat { 10 }
     /// Where the glass card starts: just under the notch.
     private var cardTop: CGFloat { state.notchSize.height + NotchState.cardGap }
 
@@ -143,13 +143,19 @@ struct RootView: View {
 
     private var size: CGSize {
         let n = state.notchSize
-        if let peek = state.peek {
-            // Fit the message: rough text width + icon + padding, never narrower than the ears.
-            let textW = CGFloat(peek.text.count) * 6.6 + (peek.image != nil || peek.symbol != nil ? 32 : 0) + 48
-            let w = min(max(textW, n.width + 90, n.width + earWidth * 2 + 8), n.width + 380)
-            return CGSize(width: w, height: n.height + 38)
-        }
         return CGSize(width: n.width + earWidth * 2 + 8, height: n.height)
+    }
+
+    /// A message is a glass pill under the notch, wide enough for its words.
+    static func peekWidth(_ peek: Peek) -> CGFloat {
+        min(max(CGFloat(peek.text.count) * 6.8 + (peek.image != nil || peek.symbol != nil ? 32 : 0) + 44, 150), 440)
+    }
+    static let peekHeight: CGFloat = 36
+
+    /// What the pointer can land on while closed: the notch, and the message under it when there is one.
+    private var hotSize: CGSize {
+        guard let peek = state.peek else { return size }
+        return CGSize(width: max(size.width, Self.peekWidth(peek)), height: cardTop + Self.peekHeight)
     }
 
     var body: some View {
@@ -178,6 +184,17 @@ struct RootView: View {
                         .allowsHitTesting(state.isOpen)
                 }
 
+                // A message (Claude finished, a reminder, a new song): a small glass pill under the notch.
+                if let peek = state.peek, !state.isOpen {
+                    PeekPill(peek: peek)
+                        .frame(width: Self.peekWidth(peek), height: Self.peekHeight)
+                        .modifier(GlassCard(radius: Self.peekHeight / 2))
+                        .shadow(color: .black.opacity(0.25), radius: 12, y: 5)
+                        .padding(.top, cardTop)
+                        .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .top)))
+                        .id(peek.id)
+                }
+
                 // The notch itself stays as it is, with its ears.
                 ZStack(alignment: .top) {
                     NotchShape(radius: radius).fill(Color.black)
@@ -196,8 +213,8 @@ struct RootView: View {
         .environment(\.colorScheme, .dark)
         .tint(accent)
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: earWidth)
-        .animation(.smooth(duration: 0.34), value: state.openSize)
-        .onAppear { state.closedSize = size }
+        .animation(.spring(response: 0.46, dampingFraction: 0.8), value: state.openSize)
+        .onAppear { state.closedSize = hotSize }
         .onChange(of: state.isOpen) { _, open in
             if open {
                 contentMounted = true
@@ -205,7 +222,7 @@ struct RootView: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { if !state.isOpen { contentMounted = false } }
             }
         }
-        .onChange(of: size) { _, new in state.closedSize = new }
+        .onChange(of: hotSize) { _, new in state.closedSize = new }
     }
 }
 
@@ -262,25 +279,23 @@ struct ClosedContent: View {
             .frame(height: state.notchSize.height)
             .opacity(earWidth > 0 ? 1 : 0)
 
-            if let peek = state.peek {
-                HStack(spacing: 9) {
-                    if let image = peek.image {
-                        ArtworkView(image: image, size: 22, radius: 5)
-                    } else if let symbol = peek.symbol {
-                        Image(systemName: symbol).foregroundStyle(peek.tint).font(.system(size: 14, weight: .semibold))
-                    }
-                    Text(peek.text)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                .padding(.horizontal, 22)
-                .frame(height: 34)
-                .transition(.opacity.combined(with: .offset(y: -6)))
-                .id(peek.id)
-            }
         }
+    }
+}
+
+/// The words of a message, inside its glass pill.
+struct PeekPill: View {
+    let peek: Peek
+    var body: some View {
+        HStack(spacing: 9) {
+            if let image = peek.image {
+                ArtworkView(image: image, size: 22, radius: 5)
+            } else if let symbol = peek.symbol {
+                Image(systemName: symbol).foregroundStyle(peek.tint == accent ? Color.white : peek.tint).font(.system(size: 14, weight: .semibold))
+            }
+            Text(peek.text).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white).lineLimit(1).truncationMode(.tail)
+        }
+        .padding(.horizontal, 16)
     }
 }
 
@@ -323,6 +338,15 @@ struct ChatStatusDot: View {
 struct OpenContent: View {
     @EnvironmentObject var state: NotchState
     @ObservedObject var zen = ZenState.shared
+    /// The Claude page stays in place once visited (hidden on other pages), so its terminal is not rebuilt and
+    /// re-flowed on every page turn: that was the stutter going to and from it.
+    @ViewState private var codeMounted = false
+    static let headerHeight: CGFloat = 50
+
+    private var codeArea: CGSize {
+        let full = state.size(for: .code, expanded: state.codeExpanded)
+        return CGSize(width: full.width - 36, height: full.height - state.notchSize.height - NotchState.cardGap - Self.headerHeight - 16)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -349,32 +373,48 @@ struct OpenContent: View {
                     .buttonStyle(.plain)
                     .help("Close (Esc)")
                 }
+                .frame(height: 26)
                 .padding(.horizontal, 18)
                 .padding(.top, 14)
                 .padding(.bottom, 10)
             }
 
-            Group {
+            // One on top of the other, so the old page fades out under the new one without pushing it aside.
+            ZStack(alignment: .top) {
+                Group {
                 switch state.tab {
                 case .clock: ClockPage()
                 case .home: HomeView()
                 case .calendar: CalendarTab()
                 case .notes: NotesView()
                 case .tasks: TodayView()
-                case .code: CodeView()
+                case .code: Color.clear
                 case .clipboard: ClipboardView()
                 case .timer: TimerView()
                 case .shelf: ShelfView()
                 }
+                }
+                // The new page settles in from slightly smaller while the old one melts away.
+                .id(state.tab)
+                .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .top)).animation(.smooth(duration: 0.34).delay(0.06)),
+                                        removal: .opacity.animation(.easeOut(duration: 0.12))))
             }
-            .id(state.tab)
-            .transition(.opacity)
             .padding(.horizontal, state.tab == .clock ? 0 : 18)
             .padding(.bottom, state.tab == .clock ? 0 : 16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .overlay(alignment: .top) {
+                if codeMounted || state.tab == .code {
+                    CodeView()
+                        .frame(width: codeArea.width, height: codeArea.height, alignment: .top)
+                        .opacity(state.tab == .code ? 1 : 0)
+                        .allowsHitTesting(state.tab == .code)
+                }
+            }
             if state.tab == .clock { PageBar(dotsOnly: true).padding(.bottom, 9) }
         }
         .foregroundStyle(.white)
+        .onAppear { if state.tab == .code { codeMounted = true } }
+        .onChange(of: state.tab) { _, tab in if tab == .code { codeMounted = true } }
         .overlay {
             if state.fileDragActive {
                 DropZones().padding(14).transition(.opacity)
