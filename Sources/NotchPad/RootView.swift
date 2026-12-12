@@ -419,6 +419,7 @@ struct HoverCard: ViewModifier {
     func body(content: Content) -> some View {
         content
             .frame(width: size.width, height: size.height, alignment: .top)
+            .background(alignment: .top) { Aurora().frame(height: min(size.height, Aurora.depth)) }
             .modifier(GlassCard(radius: 30))
             .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
             .background(CardShadow(radius: 30))
@@ -427,6 +428,26 @@ struct HoverCard: ViewModifier {
             .overlay(alignment: .top) {
                 SideButtons(panelWidth: size.width).fixedSize().padding(.top, -lift)
             }
+    }
+}
+
+/// The colour across the top of a card: deep blue, through near-black and a dark red, to warm tan and olive (the
+/// gradient of another notch app's window, which the owner asked for here), fading out downwards into the glass.
+struct Aurora: View {
+    static let depth: CGFloat = 120
+    static let stops: [Gradient.Stop] = [
+        .init(color: Color(red: 0.12, green: 0.21, blue: 0.36), location: 0),
+        .init(color: Color(red: 0.05, green: 0.06, blue: 0.10), location: 0.28),
+        .init(color: Color(red: 0.29, green: 0.13, blue: 0.11), location: 0.46),
+        .init(color: Color(red: 0.53, green: 0.39, blue: 0.30), location: 0.66),
+        .init(color: Color(red: 0.42, green: 0.35, blue: 0.36), location: 0.78),
+        .init(color: Color(red: 0.36, green: 0.33, blue: 0.21), location: 1),
+    ]
+    var body: some View {
+        LinearGradient(stops: Self.stops, startPoint: .leading, endPoint: .trailing)
+            .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.75), location: 0.35), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+            .opacity(0.85)
+            .allowsHitTesting(false)
     }
 }
 
