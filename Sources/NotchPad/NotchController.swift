@@ -3,7 +3,7 @@ import Combine
 import SwiftUI
 
 enum NotchTab: String, CaseIterable, Identifiable {
-    case home, calendar, notes, tasks, code, clipboard, timer
+    case home, calendar, notes, tasks, code, clipboard, timer, shelf
     var id: String { rawValue }
 
     var title: String {
@@ -15,6 +15,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
         case .code: "Claude"
         case .clipboard: "Clipboard"
         case .timer: "Focus"
+        case .shelf: "Shelf"
         }
     }
 
@@ -27,6 +28,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
         case .code: "terminal"
         case .clipboard: "doc.on.clipboard"
         case .timer: "timer"
+        case .shelf: "tray"
         }
     }
 }
@@ -207,7 +209,7 @@ final class NotchController {
             TerminalHost.shared.selectNeighbor(e.keyCode == 123 ? -1 : 1)
             return true
         }
-        // ⌘1…⌘7: jump to a tab.
+        // ⌘1…⌘8: jump to a tab.
         if mods == [.command], let k = key, let n = Int(k), (1...NotchTab.allCases.count).contains(n) {
             state.tab = NotchTab.allCases[n - 1]
             return true

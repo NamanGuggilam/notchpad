@@ -25,7 +25,7 @@ Google Calendar: add the Google account in System Settings → Internet Accounts
 
 Chats are saved to `chats.json` and come back after a relaunch: each tab keeps its folder and name, and Claude chats `--resume` their conversation (Claude's session id is captured by a SessionStart hook) the first time you open them.
 
-Drag files onto the notch to start a Claude chat with them (a folder opens the chat there) or paste their paths into the current chat. Pictures work too, from anywhere: Photos, a browser, or the screenshot thumbnail (they are saved to `~/Library/Caches/NotchPad/Drops` for a week; HEIC becomes JPEG). You can also drop straight onto a chat, including a popped-out one. ⌘1–⌘7 switch tabs; notes can be pinned and searched.
+Drag files onto the notch to start a Claude chat with them (a folder opens the chat there) or paste their paths into the current chat. Pictures work too, from anywhere: Photos, a browser, or the screenshot thumbnail (they are saved to `~/Library/Caches/NotchPad/Drops` for a week; HEIC becomes JPEG). You can also drop straight onto a chat, including a popped-out one. A third drop zone, **Keep on the shelf**, puts the files in the Shelf tab: thumbnails you can click to select (Command or Shift for several), drag back out, open with a double-click, or right-click to show in Finder, copy, share or add to the Claude chat. The shelf holds references, so taking a file off it never deletes the file. ⌘1–⌘8 switch tabs; notes can be pinned and searched.
 
 Equation snap (⌥⌘E or the camera button): drag a box around an equation to get LaTeX and a short explanation.
 

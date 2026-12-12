@@ -341,6 +341,7 @@ struct OpenContent: View {
                 case .code: CodeView()
                 case .clipboard: ClipboardView()
                 case .timer: TimerView()
+                case .shelf: ShelfView()
                 }
             }
             .padding(.horizontal, 22)
@@ -367,6 +368,11 @@ struct DropZones: View {
             if let s = term.selected, !s.isShell {
                 DropZone(title: "Add to \(s.name)", subtitle: "Pastes the files into this chat's prompt",
                          icon: "text.badge.plus") { term.addToCurrent($0) }
+            }
+            DropZone(title: "Keep on the shelf", subtitle: "Stays in the notch until you take it off",
+                     icon: "tray.and.arrow.down") {
+                ShelfStore.shared.add($0)
+                NotchController.shared.state.tab = .shelf
             }
         }
         .padding(14)

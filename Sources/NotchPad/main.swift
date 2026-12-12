@@ -6,6 +6,9 @@ if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "--hook" {
 }
 
 if CommandLine.arguments.contains("--drop-test") { DropReader.selfTest() }
+if let i = CommandLine.arguments.firstIndex(of: "--shelf-shot"), CommandLine.arguments.count > i + 1 {
+    ShelfStore.snapshot(arguments: Array(CommandLine.arguments[(i + 1)...]))
+}
 
 let app = NSApplication.shared
 let delegate = AppDelegate()
