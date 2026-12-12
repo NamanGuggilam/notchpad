@@ -171,7 +171,7 @@ final class NowPlaying: ObservableObject {
             // Announce song changes, but not whatever was already on when NotchPad launched.
             let announce = playing && !first
             loadArtwork(title: title, artist: artist, key: key) { image in
-                guard announce else { return }
+                guard announce, !ZenState.shared.on else { return } // Zen: songs change quietly
                 NotchController.shared.peek(Peek(text: artist.isEmpty ? title : "\(title) · \(artist)",
                                                  symbol: image == nil ? "music.note" : nil,
                                                  image: image, tint: self.tint, seconds: 3.5) {

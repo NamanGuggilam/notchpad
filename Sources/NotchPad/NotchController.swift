@@ -129,8 +129,10 @@ final class NotchController {
 
     /// The window hugs the open panel (plus room for its shadow) so it never blocks clicks elsewhere.
     private func windowSize(for open: CGSize) -> CGSize {
-        CGSize(width: max(760, open.width + 80), height: max(460, open.height + 40))
+        CGSize(width: Self.windowWidth(open: open.width), height: max(460, open.height + 40))
     }
+    /// Room for the panel, the round buttons on both sides, and the shadow.
+    static func windowWidth(open: CGFloat) -> CGFloat { open + SideButtons.reach * 2 + 40 }
 
     func start() {
         panel = NotchKeyPanel(contentRect: .zero,
@@ -297,7 +299,7 @@ final class NotchController {
     private func mouseMoved() {
         let p = NSEvent.mouseLocation
         if state.isOpen {
-            if shapeRect(open: true).insetBy(dx: -12, dy: -12).contains(p) {
+            if shapeRect(open: true).insetBy(dx: -12 - SideButtons.reach, dy: -12).contains(p) { // the round buttons count as inside
                 hoverArmed = true
                 closeWork?.cancel()
                 closeWork = nil

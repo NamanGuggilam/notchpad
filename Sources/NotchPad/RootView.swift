@@ -110,14 +110,17 @@ struct RootView: View {
     private var radius: CGFloat { state.isOpen ? 22 : (state.peek != nil ? 16 : 10) }
 
     /// Both ears get the same width so the shape stays centred on the camera.
-    private var earWidth: CGFloat {
+    /// Zen: the right ear is the Zen clock and nothing else.
+    private var earWidth: CGFloat { zen.on ? max(plainEarWidth, (zen.info.until != nil ? 62 : 46) + 22) : plainEarWidth }
+
+    private var plainEarWidth: CGFloat {
         func width(_ items: [CGFloat]) -> CGFloat { items.isEmpty ? 0 : items.reduce(0, +) + CGFloat(items.count - 1) * 7 }
         var left: [CGFloat] = []
         if showMusic { left.append(20) }
         if term.summary.running > 0 { left.append(term.summary.running > 1 ? 26 : 12) }
         if !tasks.pending.isEmpty { left.append(tasks.pending.count > 9 ? 36 : 30) }
         var right: [CGFloat] = []
-        if timer.running { right.append(40) }
+        if timer.running, !zen.on { right.append(40) }
         if showMusic { right.append(18) }
         let w = max(width(left), width(right))
         return w == 0 ? 0 : w + 22
@@ -160,6 +163,14 @@ struct RootView: View {
                 }
                 .frame(width: size.width, height: size.height, alignment: .top)
                 .clipShape(NotchShape(radius: radius))
+                .overlay(alignment: .top) {
+                    SideButtons(panelWidth: state.openSize.width)
+                        .fixedSize()
+                        .opacity(state.isOpen ? 1 : 0)
+                        .scaleEffect(state.isOpen ? 1 : 0.9, anchor: .top)
+                        .animation(state.isOpen ? .easeOut(duration: 0.22).delay(0.12) : .easeIn(duration: 0.06), value: state.isOpen)
+                        .allowsHitTesting(state.isOpen)
+                }
 
                 if !state.isOpen && state.peek == nil && dayRing {
                     DayRing(radius: radius)
@@ -196,6 +207,7 @@ struct ClosedContent: View {
     @ObservedObject var timer = FocusTimer.shared
     @ObservedObject var term = TerminalHost.shared
     @ObservedObject var music = NowPlaying.shared
+    @ObservedObject var zen = ZenState.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -221,7 +233,9 @@ struct ClosedContent: View {
 
                 HStack(spacing: 7) {
                     Spacer(minLength: 0)
-                    if timer.running {
+                    if zen.on {
+                        ZenClock().fixedSize()
+                    } else if timer.running {
                         Text(timer.display).monospacedDigit().foregroundStyle(accent)
                     }
                     if showMusic {
@@ -297,16 +311,25 @@ struct ChatStatusDot: View {
 
 struct OpenContent: View {
     @EnvironmentObject var state: NotchState
+    @ObservedObject var zen = ZenState.shared
 
     var body: some View {
         VStack(spacing: 0) {
             // Top strip: the camera lives in the middle, so only use the sides.
             HStack {
-                TimelineView(.everyMinute) { ctx in
-                    Text(ctx.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute()))
+                if zen.on {
+                    // Zen: the strip is the session, not the date.
+                    ZenClock(showTask: true).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
+                    Button("End") { ZenState.shared.stop() }
+                        .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                        .help("End Zen everywhere")
+                } else {
+                    TimelineView(.everyMinute) { ctx in
+                        Text(ctx.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute()))
+                    }
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
                 }
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
                 Spacer()
                 Button {
                     state.pinned.toggle()

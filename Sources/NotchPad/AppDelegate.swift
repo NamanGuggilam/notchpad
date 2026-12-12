@@ -8,6 +8,8 @@ import Combine
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private var zenWatch: AnyCancellable?
     private var statusItem: NSStatusItem?
+    /// The status item's menu, also shown by the gear button beside the open notch.
+    private(set) var menu: NSMenu?
     private var hotKeyRef: EventHotKeyRef?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -80,10 +82,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let login = menu.addItem(withTitle: "Launch at Login", action: #selector(toggleLogin(_:)), keyEquivalent: "")
         login.target = self
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        menu.addItem(withTitle: "Dock Settings…", action: #selector(dockSettings), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit NotchPad", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
+        self.menu = menu
         statusItem = item
+    }
+
+    @objc private func dockSettings() {
+        DistributedNotificationCenter.default().postNotificationName(.init("com.naman.ledge.settings"), object: nil, userInfo: nil, deliverImmediately: true)
     }
 
     @objc private func openPad() { NotchController.shared.open(tab: .home, focus: true) }

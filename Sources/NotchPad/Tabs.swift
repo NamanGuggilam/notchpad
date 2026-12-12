@@ -503,6 +503,11 @@ struct TasksView: View {
                 }
                 Spacer()
                 if !t.done {
+                    Button {
+                        ZenState.shared.start(task: t.title)
+                    } label: { Image(systemName: "leaf").foregroundStyle(.secondary) }
+                    .buttonStyle(.plain)
+                    .help("Zen on this task: quiets the dock and the browser and keeps only what the task needs")
                     Button { toggleEditing(t) } label: {
                         Image(systemName: t.due == nil ? "calendar.badge.plus" : "calendar").foregroundStyle(t.due == nil ? .secondary : accent)
                     }
@@ -934,6 +939,7 @@ struct TimerView: View {
                     }
                     PillButton(title: "Reset", icon: "arrow.counterclockwise") { timer.stop() }
                 }
+                TextField("What are you working on? (optional)", text: $timer.task).fieldStyle().frame(maxWidth: 300)
                 Text("PRESETS").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
                 HStack(spacing: 8) {
                     PillButton(title: "Focus 25") { timer.set(minutes: 25, label: "Focus") }
@@ -945,7 +951,7 @@ struct TimerView: View {
                     Stepper("\(custom) min", value: $custom, in: 1...180, step: 5).font(.system(size: 12))
                     PillButton(title: "Set") { timer.set(minutes: custom, label: "Timer") }
                 }
-                Text("The countdown shows beside the notch while it runs.")
+                Text("A focus timer turns Zen on for the dock and the browser too, and ends it when time is up. Breaks do not.")
                     .font(.system(size: 10.5)).foregroundStyle(.secondary)
             }
         }

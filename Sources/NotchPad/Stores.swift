@@ -231,7 +231,7 @@ final class TasksStore: ObservableObject {
             self.lastNudge = Date()
             let first = reminding[0].title
             let more = reminding.count > 1 ? "  +\(reminding.count - 1) more" : ""
-            NotchController.shared.peek("⏰ \(first)\(more)", seconds: 6)
+            if !ZenState.shared.on { NotchController.shared.peek("⏰ \(first)\(more)", seconds: 6) } // Zen: no hourly nudges
         }
     }
 
@@ -367,6 +367,11 @@ final class FocusTimer: ObservableObject {
     @Published var remaining: TimeInterval = 25 * 60
     @Published var running = false
     @Published var label = "Focus"
+    /// What you are working on; goes to Zen as the task when a focus session starts.
+    @Published var task = ""
+    /// This timer turned Zen on, so it turns it off again.
+    private var ownsZen = false
+    var isBreak: Bool { label.localizedCaseInsensitiveContains("break") }
     private var endDate: Date?
     private var timer: Timer?
 
@@ -381,12 +386,18 @@ final class FocusTimer: ObservableObject {
         guard !running, remaining > 0 else { return }
         running = true
         endDate = Date().addingTimeInterval(remaining)
+        // A focus session is a Zen session: the dock and the browser go quiet with it, and come back with it.
+        if !isBreak, !ZenState.shared.on || ownsZen {
+            ownsZen = true
+            ZenState.shared.start(task: task, until: endDate)
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.tick() }
     }
 
     func pause() {
         running = false
         timer?.invalidate()
+        if ownsZen { ownsZen = false; ZenState.shared.stop() }
         if let endDate { remaining = max(0, endDate.timeIntervalSinceNow) }
     }
 
@@ -401,6 +412,7 @@ final class FocusTimer: ObservableObject {
         if remaining == 0 {
             running = false
             timer?.invalidate()
+            if ownsZen { ownsZen = false; ZenState.shared.stop() }
             let content = UNMutableNotificationContent()
             content.title = "\(label) done"
             content.body = "\(Int(total / 60)) minutes are up."

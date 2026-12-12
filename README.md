@@ -10,7 +10,7 @@ A macOS notch panel. Hover the notch (or press ⌥⌘N) to open it.
 | Tasks | Add tasks; each open task with 🔔 gets an hourly notification and a peek from the notch |
 | Claude | A real terminal running `claude` in a folder you pick; "Continue last" runs `claude --continue` |
 | Clipboard | Last 40 copied strings, in memory only; password-manager copies are skipped |
-| Focus | Pomodoro-style timer; the countdown shows beside the notch while it runs |
+| Focus | Pomodoro-style timer. Starting a focus session turns Zen on for the dock and the browser too, and ends it when time is up |
 
 Now Playing reads macOS's system Now Playing (YouTube Music in a browser, Spotify, …) through a JXA helper run by `/usr/bin/osascript`, since Apple only lets its own binaries read MediaRemote. Cover art comes from the iTunes catalog. The equalizer follows the real audio through a private Core Audio tap on system output (levels only, nothing recorded; status in `visualizer-status.txt`), falling back to an animation if the tap isn't allowed.
 
@@ -43,3 +43,15 @@ Needs only the Xcode Command Line Tools. Two workarounds make that possible:
 - Views use `@ViewState` (a typealias for `State`) because `@State` is a macro in the macOS 27 SDK whose plugin isn't in the CLT.
 
 Launch at login and Quit live in the menu bar icon.
+
+## Round buttons
+
+Beside the open panel: all apps (opens the Ledge launcher), Focus (a green leaf while Zen is on), settings (the menu-bar menu, plus Dock Settings) and mute.
+
+## Zen
+
+One switch shared with the Ledge dock and the Lumen browser (`~/Library/Application Support/DeskZen/state.json` plus the `com.naman.zen.changed` notification); any of the three can flip it. In NotchPad:
+
+- A focus timer starts Zen (with what you typed as the task) and ends it; a break does not. The leaf on a task starts Zen on that task.
+- While it is on: the closed notch shows only the Zen clock, the open panel keeps the working tabs and shows the session with an End button, and song-change and hourly-reminder peeks stay quiet.
+- When it ends, the notch says how long it lasted and how many pulls away (closed apps, resting sites) were turned back.
