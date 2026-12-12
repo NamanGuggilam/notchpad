@@ -120,6 +120,7 @@ final class PlanStore: ObservableObject {
         let arriving = st.openSize
         st.codeGrown = true
         check("claude page: arrives at the ordinary size, then grows", arriving == NotchState.normalSize && st.openSize.width > NotchState.normalSize.width && st.codeFullSize == st.openSize)
+        check("other notch app: its open panel is told from its resting notch", NotchController.isOpenPanel(owner: "another notch app", layer: 26, width: 520, height: 180) && !NotchController.isOpenPanel(owner: "another notch app", layer: 26, width: 179, height: 34) && !NotchController.isOpenPanel(owner: "another notch app", layer: 0, width: 1100, height: 832) && !NotchController.isOpenPanel(owner: "Lumen", layer: 26, width: 520, height: 180))
         check("pages: the clock page is the small one", NotchState.clockSize.width < NotchState.normalSize.width / 2 && NotchState.clockSize.height < NotchState.normalSize.height / 2)
         return ok
     }

@@ -225,6 +225,7 @@ final class NotchController {
         pointerTimer = Timer.scheduledTimer(withTimeInterval: 1 / 30, repeats: true) { [weak self] _ in
             guard let self else { return }
             self.trackFileDrag()
+            self.yieldToOtherNotchApp()
             let p = NSEvent.mouseLocation
             if p != self.lastPointer {
                 self.lastPointer = p
@@ -406,6 +407,32 @@ final class NotchController {
         return r
     }
 
+    /// Another notch app's panel (another notch app: you tap the notch and its panel drops out) is showing right now.
+    private(set) var otherPanelShowing = false
+    private var otherTick = 0
+
+    /// A window from another notch app counts as its open panel when it floats above ordinary windows and is
+    /// bigger than a resting notch (OtherNotch's resting window is 179 x 34).
+    static func isOpenPanel(owner: String, layer: Int, width: CGFloat, height: CGFloat) -> Bool {
+        owner.contains("OtherNotch") && layer >= 20 && (height > 60 || width > 420)
+    }
+
+    /// Step aside for it: while its panel is showing, NotchPad closes and does not open on hover, so the two are
+    /// never on top of each other. Looked at five times a second, and only while it could matter.
+    private func yieldToOtherNotchApp() {
+        otherTick += 1
+        guard otherTick % 6 == 0 else { return }
+        let near = state.isOpen || otherPanelShowing || closedHotRect(for: lastPointer).insetBy(dx: -40, dy: -40).contains(NSEvent.mouseLocation)
+        guard near else { return }
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        otherPanelShowing = list.contains { w in
+            let b = w[kCGWindowBounds as String] as? [String: Any] ?? [:]
+            return Self.isOpenPanel(owner: w[kCGWindowOwnerName as String] as? String ?? "", layer: w[kCGWindowLayer as String] as? Int ?? 0,
+                                    width: (b["Width"] as? NSNumber).map { CGFloat($0.doubleValue) } ?? 0, height: (b["Height"] as? NSNumber).map { CGFloat($0.doubleValue) } ?? 0)
+        }
+        if otherPanelShowing, state.isOpen, !state.pinned { close() }
+    }
+
     private func mouseMoved() {
         let p = NSEvent.mouseLocation
         if state.isOpen {
@@ -421,7 +448,7 @@ final class NotchController {
             }
         } else if !closedHotRect(for: p).contains(p) {
             reopenArmed = true
-        } else if reopenArmed || Date().timeIntervalSince(closedAt) > 0.6 {
+        } else if !otherPanelShowing, reopenArmed || Date().timeIntervalSince(closedAt) > 0.6 {
             // Re-arms once the pointer leaves the notch, or if you keep moving on it a moment after it closed.
             open(tab: nil, focus: false)
             hoverArmed = true
