@@ -193,6 +193,9 @@ struct SideButtons: View {
                 RoundButton(icon: zen.on ? "leaf.fill" : "leaf", tint: zen.on ? .green : .white, help: zen.on ? "End Zen" : "Start Zen") {
                     if zen.on { ZenState.shared.stop() } else { ZenState.shared.start(task: PlanStore.shared.plan?.current(at: Calendar.current.component(.hour, from: Date()) * 60 + Calendar.current.component(.minute, from: Date()))?.title ?? "", until: nil) }
                 }
+                if SideButtons.otherNotchInstalled {
+                    RoundButton(icon: "sparkles", help: "Ask OtherNotch") { SideButtons.callOtherNotch() }
+                }
             }
             .frame(width: Self.reach)
             Spacer().frame(width: panelWidth)
@@ -207,6 +210,30 @@ struct SideButtons: View {
         }
         .padding(.top, 40)
         .onChange(of: state.isOpen) { _, open in if open { muted = SideButtons.isMuted() } }
+    }
+
+    static let otherNotchPath = "/Applications/another notch app.app"
+    static var otherNotchInstalled: Bool { FileManager.default.fileExists(atPath: otherNotchPath) }
+
+    /// Hand over to another notch app: close NotchPad and tap right Command, the key OtherNotch listens for. If NotchPad may
+    /// not press keys (no Accessibility), or OtherNotch is not running, open the app instead.
+    static func callOtherNotch() {
+        NotchController.shared.close()
+        let running = NSWorkspace.shared.runningApplications.contains { $0.bundleURL?.path == otherNotchPath }
+        guard running, AXIsProcessTrusted() else {
+            NSWorkspace.shared.open(URL(fileURLWithPath: otherNotchPath))
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            let source = CGEventSource(stateID: .hidSystemState)
+            for down in [true, false] {
+                let e = CGEvent(keyboardEventSource: source, virtualKey: 54, keyDown: down) // 54 = right Command
+                e?.type = .flagsChanged
+                e?.flags = down ? [.maskCommand, CGEventFlags(rawValue: 0x10)] : [] // 0x10: the right-hand Command
+                e?.post(tap: .cghidEventTap)
+                usleep(40_000)
+            }
+        }
     }
 
     /// Ledge's launcher when Ledge is running, else NotchPad's Home.

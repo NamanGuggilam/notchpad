@@ -389,7 +389,6 @@ struct OpenContent: View {
                 case .notes: NotesView()
                 case .tasks: TodayView()
                 case .code: Color.clear
-                case .sidekick: SidekickView()
                 case .clipboard: ClipboardView()
                 case .timer: TimerView()
                 case .shelf: ShelfView()

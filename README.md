@@ -56,22 +56,12 @@ a chat is waiting on you. The accent is a cool glass blue; the old orange is gon
 - Focus and Calendar are no longer pages (the calendar is on Tasks; Zen is the leaf button beside the card).
 - Checks: `NotchPad --plan-test`; `NotchPad --page-shot out.png tasks` draws a page offscreen.
 
-## Sidekick
+## another notch app
 
-The Sidekick page: say a task in plain words and Claude works the Mac for you, with a blue cursor of its own that
-you can watch. It looks at the screen (a screenshot), does one thing (click, type, a shortcut, scroll, open an app or
-address), and looks again, until the task is done.
-
-- It asks on the Sidekick page before anything that sends, posts, pays, buys, deletes or cannot be undone. That rule
-  is an instruction to Claude, not a lock in the code, so watch what it does.
-- It is told never to type passwords or get past sign-in challenges.
-- **Esc anywhere**, or the Stop button, ends it at once. A run stops by itself after 150 steps.
-- Needs Accessibility (to click and type) and Screen Recording (to see), given once in System Settings, Privacy &
-  Security; NotchPad must be reopened after Screen Recording is switched on.
-- Its clicks borrow the real pointer for a moment and put it back. The second cursor is drawn; macOS has one pointer.
-- How it is built: `claude -p` gets one MCP server, this same binary run as `NotchPad --sidekick-mcp`, which only
-  relays each tool call to the running app (files in `~/Library/Application Support/NotchPad/sidekick` and a
-  distributed notification). Checks: `NotchPad --sidekick-test`.
+The assistant that works the Mac is another notch app (installed separately); NotchPad's own Sidekick page was removed in
+its favour. The two share the notch: hovering opens NotchPad, tapping under the notch (or right Command) opens
+OtherNotch, and NotchPad closes and stays closed while OtherNotch's panel is showing. The star button beside the open
+panel calls OtherNotch from NotchPad (it presses right Command for you; needs Accessibility for NotchPad).
 
 ## Links
 
