@@ -73,6 +73,10 @@ address), and looks again, until the task is done.
   relays each tool call to the running app (files in `~/Library/Application Support/NotchPad/sidekick` and a
   distributed notification). Checks: `NotchPad --sidekick-test`.
 
+## Links
+
+`notchpad://task?title=…` adds a task and `notchpad://note?text=…` saves a note (used by the `desk` command in the Ledge repo), beside `notchpad://open/<page>`, `notchpad://ask?q=…` and `notchpad://close`.
+
 ## Round buttons
 
 Beside the open panel: all apps (opens the Ledge launcher), Focus (a green leaf while Zen is on), settings (the menu-bar menu, plus Dock Settings) and mute.

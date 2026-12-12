@@ -36,6 +36,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         for url in urls where url.scheme == "notchpad" {
             if url.host == "close" {
                 NotchController.shared.close()
+            } else if url.host == "task" || url.host == "note" { // notchpad://task?title=... , notchpad://note?text=... (the desk tool)
+                let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                let text = (items.first { ["title", "text"].contains($0.name) }?.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else { continue }
+                if url.host == "task" {
+                    TasksStore.shared.add(String(text.prefix(300)), remind: false)
+                    NotchController.shared.peek(Peek(text: "Task added: " + String(text.prefix(50)), symbol: "checklist", seconds: 3))
+                } else {
+                    _ = NotesStore.shared.save(id: nil, text: String(text.prefix(20_000)))
+                    NotchController.shared.peek(Peek(text: "Note saved", symbol: "note.text", seconds: 3))
+                }
             } else if url.host == "ask" { // notchpad://ask?q=...
                 NotchController.shared.open(tab: .home, focus: true)
                 let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "q" }?.value
