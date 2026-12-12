@@ -217,27 +217,61 @@ final class NotchController {
         }
     }
 
-    private var scrollSum: CGFloat = 0
-    private var scrollLockedUntil = Date.distantPast
+    /// What one scroll gesture is: not yet known, a page turn (ours), or the page's own scrolling (passed on).
+    enum ScrollMode { case undecided, page, pass }
+    private var scrollMode = ScrollMode.undecided
+    private var scrollX: CGFloat = 0
+    private var scrollY: CGFloat = 0
+    private var scrollTurned = false
+    private var wheelLockedUntil = Date.distantPast
 
-    /// Scrolling moves between pages: any direction on the clock page; elsewhere a sideways swipe (so lists
-    /// and the terminal still scroll up and down). One page per swipe.
+    /// Is this gesture a page turn? Decided once, from its first few points of travel: always on the clock page,
+    /// elsewhere only when it is clearly sideways (so lists and the terminal still scroll up and down).
+    static func scrollMode(onClock: Bool, x: CGFloat, y: CGFloat) -> ScrollMode {
+        guard abs(x) + abs(y) >= 6 else { return .undecided }
+        if onClock { return .page }
+        return abs(x) > abs(y) * 1.5 ? .page : .pass
+    }
+
+    /// Scrolling moves between pages, one page per gesture. A gesture keeps the meaning it started with, and the
+    /// glide after the fingers lift (momentum) never turns another page.
     private func handleScroll(_ e: NSEvent) -> Bool {
         guard e.window === panel, state.isOpen else { return false }
-        let dx = e.scrollingDeltaX, dy = e.scrollingDeltaY
-        let sideways = abs(dx) > abs(dy) * 1.5
-        guard state.tab == .clock || sideways else { return false }
-        if e.phase == .began { scrollSum = 0 }
-        guard Date() > scrollLockedUntil else { return true }
-        // Swipe left or scroll down = next page.
-        scrollSum += sideways ? -dx : -dy
-        let need: CGFloat = e.hasPreciseScrollingDeltas ? 36 : 1
-        if abs(scrollSum) >= need {
-            let pages = ZenState.shared.on ? ZenState.tabs : NotchTab.pages
-            let next = NotchTab.step(from: state.tab, by: scrollSum > 0 ? 1 : -1, in: pages)
-            scrollSum = 0
-            scrollLockedUntil = Date().addingTimeInterval(0.45)
+        let pages = ZenState.shared.on ? ZenState.tabs : NotchTab.pages
+        func turn(_ by: Int) {
+            let next = NotchTab.step(from: state.tab, by: by, in: pages)
             if next != state.tab { withAnimation(.easeInOut(duration: 0.15)) { state.tab = next } }
+        }
+        // A mouse wheel: no gesture phases, one page per notch with a short rest.
+        if e.phase.isEmpty && e.momentumPhase.isEmpty {
+            let sideways = abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) * 1.5
+            guard state.tab == .clock || sideways else { return false }
+            let d = sideways ? -e.scrollingDeltaX : -e.scrollingDeltaY
+            if d != 0, Date() > wheelLockedUntil {
+                wheelLockedUntil = Date().addingTimeInterval(0.35)
+                turn(d > 0 ? 1 : -1)
+            }
+            return true
+        }
+        // The glide after a gesture belongs to that gesture.
+        if !e.momentumPhase.isEmpty { return scrollMode != .pass }
+        if e.phase.contains(.began) || e.phase.contains(.mayBegin) {
+            scrollMode = .undecided
+            scrollX = 0
+            scrollY = 0
+            scrollTurned = false
+        }
+        scrollX += e.scrollingDeltaX
+        scrollY += e.scrollingDeltaY
+        if scrollMode == .undecided { scrollMode = Self.scrollMode(onClock: state.tab == .clock, x: scrollX, y: scrollY) }
+        guard scrollMode != .pass else { return false }
+        if scrollMode == .page, !scrollTurned {
+            // Swipe left or scroll down = next page.
+            let travel = abs(scrollX) > abs(scrollY) ? -scrollX : -scrollY
+            if abs(travel) >= 30 {
+                scrollTurned = true
+                turn(travel > 0 ? 1 : -1)
+            }
         }
         return true
     }

@@ -3,6 +3,18 @@ import SwiftUI
 /// The one accent: a cool glass blue (the old clay orange is gone).
 let accent = Color(red: 0.56, green: 0.78, blue: 1.0)
 
+/// A frame whose size animates while what is inside keeps its own (final) size and is clipped to it.
+struct GrowingFrame: ViewModifier, Animatable {
+    var size: CGSize
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(size.width, size.height) }
+        set { size = CGSize(width: newValue.first, height: newValue.second) }
+    }
+    func body(content: Content) -> some View {
+        content.frame(width: size.width, height: size.height, alignment: .top).clipped()
+    }
+}
+
 /// Black shape hugging the top edge: small outward flare at the top, rounded bottom corners.
 struct NotchShape: Shape {
     var radius: CGFloat
@@ -145,8 +157,12 @@ struct RootView: View {
             ZStack(alignment: .top) {
                 // Open: a rounded Liquid Glass card that drops out from under the notch.
                 if contentMounted || state.isOpen {
+                    // The page is laid out once, at its final size, and the card grows or shrinks over it: resizing
+                    // the page itself every frame is what made changing pages stutter.
                     OpenContent()
                         .frame(width: state.openSize.width, height: state.openSize.height - cardTop, alignment: .top)
+                        .transaction(value: state.openSize) { $0.animation = nil }
+                        .modifier(GrowingFrame(size: CGSize(width: state.openSize.width, height: state.openSize.height - cardTop)))
                         .modifier(GlassCard(radius: 30))
                         .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
                         .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
@@ -180,7 +196,7 @@ struct RootView: View {
         .environment(\.colorScheme, .dark)
         .tint(accent)
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: earWidth)
-        .animation(.spring(response: 0.42, dampingFraction: 0.86), value: state.openSize)
+        .animation(.smooth(duration: 0.34), value: state.openSize)
         .onAppear { state.closedSize = size }
         .onChange(of: state.isOpen) { _, open in
             if open {
@@ -351,6 +367,8 @@ struct OpenContent: View {
                 case .shelf: ShelfView()
                 }
             }
+            .id(state.tab)
+            .transition(.opacity)
             .padding(.horizontal, state.tab == .clock ? 0 : 18)
             .padding(.bottom, state.tab == .clock ? 0 : 16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

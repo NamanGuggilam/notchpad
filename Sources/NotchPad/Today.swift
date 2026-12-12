@@ -112,6 +112,7 @@ final class PlanStore: ObservableObject {
         check("plan: times read as a clock", SharedPlan.clock(570) == "9:30 AM" && SharedPlan.clock(0) == "12:00 AM" && SharedPlan.clock(765) == "12:45 PM")
         check("pages: the clock is first; Focus and Calendar are gone", NotchTab.pages.first == .clock && !NotchTab.pages.contains(.timer) && !NotchTab.pages.contains(.calendar))
         check("pages: scrolling steps and stops at the ends", NotchTab.step(from: .clock, by: 1, in: NotchTab.pages) == .notes && NotchTab.step(from: .clock, by: -1, in: NotchTab.pages) == .clock && NotchTab.step(from: NotchTab.pages.last!, by: 1, in: NotchTab.pages) == NotchTab.pages.last!)
+        check("scroll: a gesture is a page turn on the clock, or when clearly sideways", NotchController.scrollMode(onClock: true, x: 0, y: -8) == .page && NotchController.scrollMode(onClock: false, x: -12, y: 2) == .page && NotchController.scrollMode(onClock: false, x: 2, y: -12) == .pass && NotchController.scrollMode(onClock: false, x: 2, y: 1) == .undecided)
         check("pages: the clock page is the small one", NotchState.clockSize.width < NotchState.normalSize.width / 2 && NotchState.clockSize.height < NotchState.normalSize.height / 2)
         return ok
     }
@@ -229,7 +230,8 @@ struct GlassCard: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         if #available(macOS 26.0, *) {
-            content.glassEffect(.regular.tint(Color.black.opacity(0.28)), in: shape)
+            // Dark enough behind the words that grey labels and placeholders stay readable over a bright window.
+            content.background(shape.fill(Color.black.opacity(0.22))).glassEffect(.regular.tint(Color.black.opacity(0.5)), in: shape)
         } else {
             content.background(.ultraThinMaterial, in: shape)
         }
