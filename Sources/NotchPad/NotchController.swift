@@ -72,7 +72,13 @@ final class NotchState: ObservableObject {
     static let cardGap: CGFloat = 8
 
     /// Size of the open panel for the current tab; it grows evenly around the notch.
-    var openSize: CGSize { size(for: tab, expanded: codeExpanded) }
+    var openSize: CGSize { size(for: tab, expanded: codeExpanded && codeGrown) }
+
+    /// The Claude page arrives at the same size as the other pages and then grows to its big size by itself, so
+    /// turning to it is the same small step as any other page turn. False while it is still the ordinary size.
+    @Published var codeGrown = false
+    /// The Claude page at the size it grows to.
+    var codeFullSize: CGSize { size(for: .code, expanded: codeExpanded) }
 
     func size(for tab: NotchTab, expanded: Bool) -> CGSize {
         if tab == .clock { return Self.clockSize }
@@ -108,6 +114,9 @@ final class NotchController {
     private var panel: NotchKeyPanel!
     private var monitors: [Any] = []
     private var closeWork: DispatchWorkItem?
+    private var growWork: DispatchWorkItem?
+    /// How long the Claude page rests at the ordinary size before it grows.
+    static let growDelay = 0.38
     private var peekWork: DispatchWorkItem?
     /// Hover-close only applies once the pointer has actually been inside the open panel
     /// (so ⌥⌘N or a notification can open it without it snapping shut).
@@ -179,9 +188,22 @@ final class NotchController {
         // and don't hover-close just because the panel moved out from under the pointer.
         // @Published emits in willSet, so resize on the next turn of the run loop: resizing synchronously
         // makes SwiftUI redraw with the old value and then miss the change until the panel reopens.
-        state.$tab.combineLatest(state.$codeExpanded).dropFirst()
+        // Arriving on the Claude page: ordinary size first, then it grows.
+        state.$tab.removeDuplicates().dropFirst().receive(on: DispatchQueue.main).sink { [weak self] tab in
+            guard let self else { return }
+            self.growWork?.cancel()
+            guard tab == .code else { self.state.codeGrown = false; return }
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.state.tab == .code else { return }
+                withAnimation(.spring(response: 0.5, dampingFraction: 0.82)) { self.state.codeGrown = true }
+            }
+            self.growWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.growDelay, execute: work)
+        }.store(in: &cancellables)
+
+        state.$tab.combineLatest(state.$codeExpanded, state.$codeGrown).dropFirst()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _, _ in
+            .sink { [weak self] _, _, _ in
                 guard let self else { return }
                 self.hoverArmed = false
                 // While open the window only ever grows: shrinking it under a page that is on screen moved the
@@ -413,6 +435,8 @@ final class NotchController {
         let action = state.peek?.action
         state.peek = nil
         hoverArmed = false
+        // Opening straight onto the Claude page: it is already big (the growing is only for turning to it).
+        if state.tab == .code, !state.isOpen { growWork?.cancel(); state.codeGrown = true }
         let fit = Self.grown(panel.frame.size, toFit: windowSize(for: state.openSize))
         if fit != panel.frame.size { layout(windowSize: fit) }
         withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { state.isOpen = true }

@@ -344,7 +344,7 @@ struct OpenContent: View {
     static let headerHeight: CGFloat = 50
 
     private var codeArea: CGSize {
-        let full = state.size(for: .code, expanded: state.codeExpanded)
+        let full = state.codeFullSize
         return CGSize(width: full.width - 36, height: full.height - state.notchSize.height - NotchState.cardGap - Self.headerHeight - 16)
     }
 
