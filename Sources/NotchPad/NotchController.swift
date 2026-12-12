@@ -60,9 +60,8 @@ final class NotchState: ObservableObject {
     @Published var askFocusRequest = 0
 
     /// Claude tab uses a big panel (toggle in its toolbar).
-    @Published var codeExpanded = UserDefaults.standard.object(forKey: "codeExpanded") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(codeExpanded, forKey: "codeExpanded") }
-    }
+    /// The Claude page always grows to its big size by itself (the button to shrink it is gone).
+    @Published var codeExpanded = true
     @Published var screenSize = CGSize(width: 1440, height: 900)
 
     static let normalSize = CGSize(width: 680, height: 420)

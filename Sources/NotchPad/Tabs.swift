@@ -618,17 +618,6 @@ struct CodeView: View {
                 if let s = term.selected {
                     SessionControls(session: s)
                 }
-                Divider().frame(height: 14).opacity(0.4)
-                Button {
-                    withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { state.codeExpanded.toggle() }
-                } label: {
-                    Image(systemName: state.codeExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 22, height: 22).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(state.codeExpanded ? "Shrink the Claude panel" : "Expand the Claude panel")
                 Button { state.pinned.toggle() } label: {
                     Label(state.pinned ? "Kept open" : "Keep open", systemImage: state.pinned ? "pin.fill" : "pin")
                         .font(.system(size: 11, weight: .semibold))
