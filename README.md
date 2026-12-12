@@ -56,6 +56,12 @@ a chat is waiting on you. The accent is a cool glass blue; the old orange is gon
 - Focus and Calendar are no longer pages (the calendar is on Tasks; Zen is the leaf button beside the card).
 - Checks: `NotchPad --plan-test`; `NotchPad --page-shot out.png tasks` draws a page offscreen.
 
+## The plan runs the day
+
+As each block of the day plan begins, a glass message says so ("Now: Kerr-Newman until 10:30 AM"). Clicking it on a
+work block starts Zen for that block, ending when the block ends, and opens the block's pages; on a break or a fixed
+event it opens the Tasks page. A block you join late is not announced.
+
 ## another notch app
 
 The assistant that works the Mac is another notch app (installed separately); NotchPad's own Sidekick page was removed in

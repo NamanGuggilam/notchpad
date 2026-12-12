@@ -45,6 +45,13 @@ struct SharedPlan: Codable, Equatable {
     func current(at minute: Int) -> Block? {
         blocks.first { $0.start <= minute && minute < $0.end } ?? blocks.first { $0.start > minute }
     }
+
+    /// The block to announce at this minute: one that has just begun (within its first three minutes) and has not
+    /// been announced yet. A block you are already well into (the app opened late) is not announced.
+    func starting(at minute: Int, announced: String?) -> Block? {
+        guard let b = blocks.first(where: { $0.start <= minute && minute < $0.end }), minute - b.start < 3, b.id != announced else { return nil }
+        return b
+    }
 }
 
 final class PlanStore: ObservableObject {
@@ -59,6 +66,8 @@ final class PlanStore: ObservableObject {
         self.file = file
         load()
         if watch {
+            // The plan runs the day: each block is announced as it begins.
+            Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in self?.announce() }
             DistributedNotificationCenter.default().addObserver(forName: PlanStore.changed, object: nil, queue: .main) { [weak self] note in
                 if note.object as? String != "NotchPad" { self?.load() }
             }
@@ -72,6 +81,39 @@ final class PlanStore: ObservableObject {
             return
         }
         plan = p
+    }
+
+    private var announced: String?
+
+    /// A glass message as a block begins: "Now: Kerr-Newman until 10:30 AM". Clicking it on a work block starts
+    /// Zen for that block, until the block ends, and opens the block's pages; on any other block it opens the plan.
+    private func announce(now: Date = Date()) {
+        if plan?.day != SharedPlan.dayKey(now) { load(now: now) }
+        let c = Calendar.current.dateComponents([.hour, .minute], from: now)
+        let minute = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+        guard let b = plan?.starting(at: minute, announced: announced) else { return }
+        announced = b.id
+        let focus = b.kind == "focus"
+        let ends = Calendar.current.startOfDay(for: now).addingTimeInterval(TimeInterval(b.end * 60))
+        NotchController.shared.peek(Peek(text: "Now: \(b.title) until \(SharedPlan.clock(b.end))" + (focus && !ZenState.shared.on ? "  ·  click for Zen" : ""),
+                                         symbol: focus ? "leaf" : b.kind == "break" ? "cup.and.saucer" : "calendar", sound: "Tink", seconds: 12) {
+            if focus, !ZenState.shared.on {
+                ZenState.shared.start(task: b.title, until: ends)
+                for link in b.links { if let u = PlanStore.address(link) { NSWorkspace.shared.open(u) } }
+            } else {
+                NotchController.shared.open(tab: .tasks, focus: false)
+            }
+        })
+    }
+
+    /// A block's link: an address as it is, anything else as a search (opens in the default browser, Lumen).
+    static func address(_ t: String) -> URL? {
+        let lower = t.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") { return URL(string: t) }
+        if !t.contains(" "), t.range(of: "^[a-z0-9.-]+\\.[a-z]{2,}(/.*)?$", options: [.regularExpression, .caseInsensitive]) != nil { return URL(string: "https://" + t) }
+        var c = URLComponents(string: "https://www.google.com/search")
+        c?.queryItems = [URLQueryItem(name: "q", value: t)]
+        return c?.url
     }
 
     func toggle(_ id: String) {
@@ -109,6 +151,8 @@ final class PlanStore: ObservableObject {
         try? Data(json.replacingOccurrences(of: today, with: "2001-01-01").utf8).write(to: f)
         again.load()
         check("plan: another day's plan is not shown", again.plan == nil)
+        check("plan: a block is announced once as it begins, not when joined late", s.plan?.starting(at: 540, announced: nil)?.title == "Physics" && s.plan?.starting(at: 542, announced: "a") == nil && s.plan?.starting(at: 560, announced: nil) == nil && s.plan?.starting(at: 300, announced: nil) == nil)
+        check("plan: a block's link is an address or a search", PlanStore.address("arxiv.org/abs/1")?.absoluteString == "https://arxiv.org/abs/1" && PlanStore.address("kerr newman isco")?.host == "www.google.com")
         check("plan: times read as a clock", SharedPlan.clock(570) == "9:30 AM" && SharedPlan.clock(0) == "12:00 AM" && SharedPlan.clock(765) == "12:45 PM")
         check("pages: the clock is first; Focus and Calendar are gone", NotchTab.pages.first == .clock && !NotchTab.pages.contains(.timer) && !NotchTab.pages.contains(.calendar))
         check("pages: scrolling steps and stops at the ends", NotchTab.step(from: .clock, by: 1, in: NotchTab.pages) == .notes && NotchTab.step(from: .clock, by: -1, in: NotchTab.pages) == .clock && NotchTab.step(from: NotchTab.pages.last!, by: 1, in: NotchTab.pages) == NotchTab.pages.last!)
