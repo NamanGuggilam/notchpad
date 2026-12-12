@@ -3,12 +3,23 @@ import Combine
 import SwiftUI
 
 enum NotchTab: String, CaseIterable, Identifiable {
-    case home, calendar, notes, tasks, code, clipboard, timer, shelf
+    case clock, home, calendar, notes, tasks, code, clipboard, timer, shelf
     var id: String { rawValue }
+
+    /// The pages you scroll through, in order. The clock is where the notch opens. (Focus and Calendar are no
+    /// longer pages: today's calendar and plan are on Tasks.)
+    static let pages: [NotchTab] = [.clock, .notes, .tasks, .code, .home, .shelf, .clipboard]
+
+    /// The page `by` steps along; stays put at either end.
+    static func step(from tab: NotchTab, by: Int, in pages: [NotchTab]) -> NotchTab {
+        guard let i = pages.firstIndex(of: tab) else { return pages.first ?? tab }
+        return pages[min(max(i + by, 0), pages.count - 1)]
+    }
 
     var title: String {
         switch self {
-        case .home: "Home"
+        case .clock: "Clock"
+        case .home: "Ask"
         case .calendar: "Calendar"
         case .notes: "Notes"
         case .tasks: "Tasks"
@@ -21,7 +32,8 @@ enum NotchTab: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
-        case .home: "house"
+        case .clock: "clock"
+        case .home: "sparkles"
         case .calendar: "calendar"
         case .notes: "note.text"
         case .tasks: "checklist"
@@ -36,7 +48,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
 /// UI state shared between the panel controller and SwiftUI.
 final class NotchState: ObservableObject {
     @Published var isOpen = false
-    @Published var tab: NotchTab = .home
+    @Published var tab: NotchTab = .clock
     @Published var pinned = false
     @Published var peek: Peek?
     @Published var notchSize = CGSize(width: 200, height: 32)
@@ -54,11 +66,16 @@ final class NotchState: ObservableObject {
     @Published var screenSize = CGSize(width: 1440, height: 900)
 
     static let normalSize = CGSize(width: 680, height: 420)
+    /// The clock page: small, just the time and the date.
+    static let clockSize = CGSize(width: 300, height: 176)
+    /// The glass card starts this far under the notch's own height.
+    static let cardGap: CGFloat = 8
 
     /// Size of the open panel for the current tab; it grows evenly around the notch.
     var openSize: CGSize { size(for: tab, expanded: codeExpanded) }
 
     func size(for tab: NotchTab, expanded: Bool) -> CGSize {
+        if tab == .clock { return Self.clockSize }
         guard tab == .code, expanded else { return Self.normalSize }
         return CGSize(width: min(1100, screenSize.width - 60), height: min(700, screenSize.height - 40))
     }
@@ -192,6 +209,37 @@ final class NotchController {
         }) {
             monitors.append(l)
         }
+        if let l = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel], handler: { [weak self] e in
+            if let self, self.handleScroll(e) { return nil }
+            return e
+        }) {
+            monitors.append(l)
+        }
+    }
+
+    private var scrollSum: CGFloat = 0
+    private var scrollLockedUntil = Date.distantPast
+
+    /// Scrolling moves between pages: any direction on the clock page; elsewhere a sideways swipe (so lists
+    /// and the terminal still scroll up and down). One page per swipe.
+    private func handleScroll(_ e: NSEvent) -> Bool {
+        guard e.window === panel, state.isOpen else { return false }
+        let dx = e.scrollingDeltaX, dy = e.scrollingDeltaY
+        let sideways = abs(dx) > abs(dy) * 1.5
+        guard state.tab == .clock || sideways else { return false }
+        if e.phase == .began { scrollSum = 0 }
+        guard Date() > scrollLockedUntil else { return true }
+        // Swipe left or scroll down = next page.
+        scrollSum += sideways ? -dx : -dy
+        let need: CGFloat = e.hasPreciseScrollingDeltas ? 36 : 1
+        if abs(scrollSum) >= need {
+            let pages = ZenState.shared.on ? ZenState.tabs : NotchTab.pages
+            let next = NotchTab.step(from: state.tab, by: scrollSum > 0 ? 1 : -1, in: pages)
+            scrollSum = 0
+            scrollLockedUntil = Date().addingTimeInterval(0.45)
+            if next != state.tab { withAnimation(.easeInOut(duration: 0.15)) { state.tab = next } }
+        }
+        return true
     }
 
     /// Panel-level shortcuts, handled before the terminal or text fields can swallow them.
@@ -212,8 +260,8 @@ final class NotchController {
             return true
         }
         // ⌘1…⌘8: jump to a tab.
-        if mods == [.command], let k = key, let n = Int(k), (1...NotchTab.allCases.count).contains(n) {
-            state.tab = NotchTab.allCases[n - 1]
+        if mods == [.command], let k = key, let n = Int(k), (1...NotchTab.pages.count).contains(n) {
+            state.tab = NotchTab.pages[n - 1]
             return true
         }
         switch (mods, key) {
@@ -320,6 +368,8 @@ final class NotchController {
 
     func open(tab: NotchTab?, focus: Bool) {
         if let tab { state.tab = tab }
+        // Left alone for a minute, the notch opens on the clock again (unless a chat is waiting on you).
+        else if !focus, Date().timeIntervalSince(closedAt) > 60, TerminalHost.shared.summary.needsYou == 0 { state.tab = .clock }
         peekWork?.cancel()
         let action = state.peek?.action
         state.peek = nil

@@ -21,7 +21,7 @@ final class ZenState: ObservableObject {
     static let file = folder.appendingPathComponent("state.json")
     static let pullsFile = folder.appendingPathComponent("pulls.jsonl")
     /// The tabs kept while Zen is on, in the usual order.
-    static let tabs: [NotchTab] = [.calendar, .notes, .tasks, .code, .timer]
+    static let tabs: [NotchTab] = [.clock, .notes, .tasks, .code]
 
     struct Info: Equatable {
         var on = false
@@ -190,8 +190,8 @@ struct SideButtons: View {
         HStack(alignment: .top, spacing: 0) {
             VStack(spacing: 10) {
                 RoundButton(icon: "square.grid.2x2", help: "All apps") { SideButtons.allApps() }
-                RoundButton(icon: zen.on ? "leaf.fill" : "timer", tint: zen.on ? .green : .white, help: zen.on ? "Zen is on: Focus" : "Focus") {
-                    withAnimation(.easeInOut(duration: 0.15)) { state.tab = .timer }
+                RoundButton(icon: zen.on ? "leaf.fill" : "leaf", tint: zen.on ? .green : .white, help: zen.on ? "End Zen" : "Start Zen") {
+                    if zen.on { ZenState.shared.stop() } else { ZenState.shared.start(task: PlanStore.shared.plan?.current(at: Calendar.current.component(.hour, from: Date()) * 60 + Calendar.current.component(.minute, from: Date()))?.title ?? "", until: nil) }
                 }
             }
             .frame(width: Self.reach)

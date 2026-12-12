@@ -1,6 +1,7 @@
 import SwiftUI
 
-let accent = Color(red: 0.85, green: 0.47, blue: 0.34) // Claude-ish clay orange
+/// The one accent: a cool glass blue (the old clay orange is gone).
+let accent = Color(red: 0.56, green: 0.78, blue: 1.0)
 
 /// Black shape hugging the top edge: small outward flare at the top, rounded bottom corners.
 struct NotchShape: Shape {
@@ -107,7 +108,9 @@ struct RootView: View {
     /// Open content stays mounted until the close animation finishes, so it never pops or re-lays out mid-animation.
     @ViewState private var contentMounted = false
 
-    private var radius: CGFloat { state.isOpen ? 22 : (state.peek != nil ? 16 : 10) }
+    private var radius: CGFloat { state.peek != nil ? 16 : 10 }
+    /// Where the glass card starts: just under the notch.
+    private var cardTop: CGFloat { state.notchSize.height + NotchState.cardGap }
 
     /// Both ears get the same width so the shape stays centred on the camera.
     /// Zen: the right ear is the Zen clock and nothing else.
@@ -128,7 +131,6 @@ struct RootView: View {
 
     private var size: CGSize {
         let n = state.notchSize
-        if state.isOpen { return state.openSize }
         if let peek = state.peek {
             // Fit the message: rough text width + icon + padding, never narrower than the ears.
             let textW = CGFloat(peek.text.count) * 6.6 + (peek.image != nil || peek.symbol != nil ? 32 : 0) + 48
@@ -141,44 +143,37 @@ struct RootView: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
-                NotchShape(radius: radius)
-                    .fill(Color.black)
-                    .shadow(color: .black.opacity(state.isOpen ? 0.5 : 0), radius: 16, y: 6)
-
-                ZStack(alignment: .top) {
-                    if contentMounted || state.isOpen {
-                        // Laid out once at full size and revealed by the growing shape.
-                        OpenContent()
-                            .frame(width: state.openSize.width, height: state.openSize.height, alignment: .top)
-                            .opacity(state.isOpen ? 1 : 0)
-                            .animation(state.isOpen ? .easeOut(duration: 0.2).delay(0.07) : .easeIn(duration: 0.08),
-                                       value: state.isOpen)
-                            .allowsHitTesting(state.isOpen)
-                    }
-                    ClosedContent(earWidth: earWidth, showMusic: showMusic)
-                        .opacity(state.isOpen ? 0 : 1)
-                        .animation(state.isOpen ? .easeIn(duration: 0.08) : .easeOut(duration: 0.2).delay(0.12),
-                                   value: state.isOpen)
-                        .allowsHitTesting(!state.isOpen)
-                }
-                .frame(width: size.width, height: size.height, alignment: .top)
-                .clipShape(NotchShape(radius: radius))
-                .overlay(alignment: .top) {
-                    SideButtons(panelWidth: state.openSize.width)
-                        .fixedSize()
+                // Open: a rounded Liquid Glass card that drops out from under the notch.
+                if contentMounted || state.isOpen {
+                    OpenContent()
+                        .frame(width: state.openSize.width, height: state.openSize.height - cardTop, alignment: .top)
+                        .modifier(GlassCard(radius: 30))
+                        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+                        .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
+                        .overlay(alignment: .top) {
+                            SideButtons(panelWidth: state.openSize.width)
+                                .fixedSize()
+                                .padding(.top, -cardTop)
+                        }
+                        .padding(.top, cardTop)
                         .opacity(state.isOpen ? 1 : 0)
                         .scaleEffect(state.isOpen ? 1 : 0.9, anchor: .top)
-                        .animation(state.isOpen ? .easeOut(duration: 0.22).delay(0.12) : .easeIn(duration: 0.06), value: state.isOpen)
+                        .animation(state.isOpen ? .spring(response: 0.34, dampingFraction: 0.84) : .easeIn(duration: 0.1), value: state.isOpen)
                         .allowsHitTesting(state.isOpen)
                 }
 
-                if !state.isOpen && state.peek == nil && dayRing {
-                    DayRing(radius: radius)
-                        .frame(width: size.width, height: size.height)
-                        .transition(.opacity)
+                // The notch itself stays as it is, with its ears.
+                ZStack(alignment: .top) {
+                    NotchShape(radius: radius).fill(Color.black)
+                    ClosedContent(earWidth: earWidth, showMusic: showMusic)
+                        .frame(width: size.width, height: size.height, alignment: .top)
+                        .clipShape(NotchShape(radius: radius))
+                    if state.peek == nil && dayRing {
+                        DayRing(radius: radius).transition(.opacity)
+                    }
                 }
+                .frame(width: size.width, height: size.height)
             }
-            .frame(width: size.width, height: size.height)
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -194,7 +189,7 @@ struct RootView: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { if !state.isOpen { contentMounted = false } }
             }
         }
-        .onChange(of: size) { _, new in if !state.isOpen { state.closedSize = new } }
+        .onChange(of: size) { _, new in state.closedSize = new }
     }
 }
 
@@ -315,61 +310,51 @@ struct OpenContent: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Top strip: the camera lives in the middle, so only use the sides.
-            HStack {
-                if zen.on {
-                    // Zen: the strip is the session, not the date.
-                    ZenClock(showTask: true).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
-                    Button("End") { ZenState.shared.stop() }
-                        .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                        .help("End Zen everywhere")
-                } else {
-                    TimelineView(.everyMinute) { ctx in
-                        Text(ctx.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute()))
+            if state.tab != .clock {
+                HStack(spacing: 8) {
+                    PageBar()
+                    Spacer(minLength: 8)
+                    if zen.on {
+                        ZenClock(showTask: true).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
+                        Button("End") { ZenState.shared.stop() }
+                            .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                            .help("End Zen everywhere")
                     }
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button {
-                    state.pinned.toggle()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: state.pinned ? "pin.fill" : "pin")
-                        if state.pinned { Text("Pinned").font(.system(size: 11, weight: .semibold)) }
+                    Button {
+                        state.pinned.toggle()
+                    } label: {
+                        Image(systemName: state.pinned ? "pin.fill" : "pin").foregroundStyle(state.pinned ? accent : .secondary)
                     }
-                    .foregroundStyle(state.pinned ? accent : .secondary)
+                    .buttonStyle(.plain)
+                    .help(state.pinned ? "Unpin (close when the pointer leaves)" : "Pin open")
+                    Button { NotchController.shared.close() } label: {
+                        Image(systemName: "chevron.up").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Close (Esc)")
                 }
-                .buttonStyle(.plain)
-                .help(state.pinned ? "Unpin (close when the pointer leaves)" : "Pin open")
-                Button { NotchController.shared.close() } label: {
-                    Image(systemName: "chevron.up").foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Close (Esc)")
+                .padding(.horizontal, 18)
+                .padding(.top, 14)
+                .padding(.bottom, 10)
             }
-            .padding(.horizontal, 30)
-            .frame(height: max(state.notchSize.height, 28))
-
-            TabBar()
-                .padding(.horizontal, 22)
-                .padding(.bottom, 8)
 
             Group {
                 switch state.tab {
+                case .clock: ClockPage()
                 case .home: HomeView()
                 case .calendar: CalendarTab()
                 case .notes: NotesView()
-                case .tasks: TasksView()
+                case .tasks: TodayView()
                 case .code: CodeView()
                 case .clipboard: ClipboardView()
                 case .timer: TimerView()
                 case .shelf: ShelfView()
                 }
             }
-            .padding(.horizontal, 22)
-            .padding(.bottom, 16)
+            .padding(.horizontal, state.tab == .clock ? 0 : 18)
+            .padding(.bottom, state.tab == .clock ? 0 : 16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            if state.tab == .clock { PageBar(dotsOnly: true).padding(.bottom, 9) }
         }
         .foregroundStyle(.white)
         .overlay {
@@ -514,7 +499,7 @@ struct PillButton: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(Capsule().fill(prominent ? accent : Color.white.opacity(0.12)))
-            .foregroundStyle(.white)
+            .foregroundStyle(prominent ? Color.black.opacity(0.85) : .white)
         }
         .buttonStyle(.plain)
     }

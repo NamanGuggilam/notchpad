@@ -20,9 +20,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         NotchController.shared.start()
         // Zen (flipped from the Ledge dock): go to the Focus tab when it turns on.
         zenWatch = ZenState.shared.$on.dropFirst().removeDuplicates().sink { on in
-            if on { NotchController.shared.state.tab = .timer } else if !NotchTab.allCases.contains(NotchController.shared.state.tab) { NotchController.shared.state.tab = .home }
+            if on, !ZenState.tabs.contains(NotchController.shared.state.tab) { NotchController.shared.state.tab = .tasks }
         }
-        if ZenState.shared.on, !ZenState.tabs.contains(NotchController.shared.state.tab) { NotchController.shared.state.tab = .timer }
+        if ZenState.shared.on, !ZenState.tabs.contains(NotchController.shared.state.tab) { NotchController.shared.state.tab = .tasks }
         TasksStore.shared.startReminderLoop()
         ClipboardStore.shared.start()
         NowPlaying.shared.start()

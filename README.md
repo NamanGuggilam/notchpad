@@ -44,6 +44,18 @@ Needs only the Xcode Command Line Tools. Two workarounds make that possible:
 
 Launch at login and Quit live in the menu bar icon.
 
+## Look and pages
+
+Hovering the notch drops a rounded Liquid Glass card out from under it. It opens small, on the **clock**: the time and,
+in small words, the date. Nothing else. Scroll (or swipe sideways on any page, or click the dots) to move through the
+pages: Clock, Notes, Tasks, Claude, Ask, Shelf, Clipboard. Left alone for a minute it opens on the clock again, unless
+a chat is waiting on you. The accent is a cool glass blue; the old orange is gone.
+
+- **Tasks** is also today: the day plan the Ledge dock makes each morning (its blocks and to-dos, tick them here), or,
+  with no plan yet, today's calendar and a "Plan my day" button that opens the dock's panel. Your task list sits beside it.
+- Focus and Calendar are no longer pages (the calendar is on Tasks; Zen is the leaf button beside the card).
+- Checks: `NotchPad --plan-test`; `NotchPad --page-shot out.png tasks` draws a page offscreen.
+
 ## Round buttons
 
 Beside the open panel: all apps (opens the Ledge launcher), Focus (a green leaf while Zen is on), settings (the menu-bar menu, plus Dock Settings) and mute.
