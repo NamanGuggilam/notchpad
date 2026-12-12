@@ -54,6 +54,9 @@ final class NotchState: ObservableObject {
     /// Another notch app (another notch app) has the notch right now: the pointer is on the notch itself, or its panel
     /// is out. NotchPad's closed shape fades away so that app's own animation is seen whole.
     @Published var yielding = false
+    /// The pointer is coming up to the notch: the open view is built now (unseen), so opening does not have to
+    /// build it and animate in the same instant.
+    @Published var warm = false
     @Published var notchSize = CGSize(width: 200, height: 32)
     /// Current size of the closed shape (grows with the "ears"); drives the hover hit-area.
     @Published var closedSize = CGSize(width: 200, height: 32)
@@ -225,6 +228,8 @@ final class NotchController {
             self.yieldToOtherNotchApp()
             let p = NSEvent.mouseLocation
             self.syncClickThrough(p)
+            let warm = !self.state.isOpen && self.closedHotRect(for: p).insetBy(dx: -90, dy: -70).contains(p)
+            if self.state.warm != warm { self.state.warm = warm }
             if p != self.lastPointer {
                 self.lastPointer = p
                 self.mouseMoved()

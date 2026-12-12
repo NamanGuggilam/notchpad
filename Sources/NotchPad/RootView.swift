@@ -175,7 +175,7 @@ struct RootView: View {
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
                 // Open: floating page buttons, and under them the page on its own Liquid Glass card.
-                if contentMounted || state.isOpen {
+                if contentMounted || state.isOpen || state.warm {
                     OpenContent()
                         .padding(.top, cardTop)
                         .opacity(state.isOpen ? 1 : 0)
