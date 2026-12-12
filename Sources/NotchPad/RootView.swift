@@ -15,6 +15,29 @@ struct GrowingFrame: ViewModifier, Animatable {
     }
 }
 
+/// A card's drop shadow alone: the shadow of a solid shape with the shape itself cut away, so nothing shows
+/// through the glass.
+struct CardShadow: View {
+    let radius: CGFloat
+    var body: some View {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .fill(Color.black)
+            .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
+            .mask { CardSurround(radius: radius).fill(style: FillStyle(eoFill: true)) }
+            .allowsHitTesting(false)
+    }
+}
+
+/// Everything round a rounded card (out to where its shadow reaches) and not the card.
+struct CardSurround: Shape {
+    var radius: CGFloat
+    func path(in r: CGRect) -> Path {
+        var p = Path(r.insetBy(dx: -60, dy: -60))
+        p.addPath(Path(roundedRect: r, cornerRadius: radius, style: .continuous))
+        return p
+    }
+}
+
 /// Black shape hugging the top edge: small outward flare at the top, rounded bottom corners.
 struct NotchShape: Shape {
     var radius: CGFloat
@@ -64,8 +87,8 @@ struct NotchOutline: Shape {
     }
 }
 
-/// Thin line around the closed notch that fills from 7 AM to 11 PM, warming to orange → red as the
-/// next calendar event gets within the hour.
+/// Thin glass line around the closed notch that fills from 7 AM to 11 PM: a soft white with a light glow, growing
+/// brighter (never coloured) as the next calendar event gets within the hour.
 struct DayRing: View {
     var radius: CGFloat
     @ObservedObject var cal = CalendarStore.shared
@@ -80,7 +103,8 @@ struct DayRing: View {
                 NotchOutline(radius: radius).stroke(Color.white.opacity(0.07), lineWidth: 1.5)
                 NotchOutline(radius: radius)
                     .trim(from: 0, to: p)
-                    .stroke(color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    .stroke(LinearGradient(colors: [color.opacity(0.75), color, color.opacity(0.85)], startPoint: .leading, endPoint: .trailing), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    .shadow(color: Color.white.opacity(0.35), radius: 2.5)
             }
             .animation(.easeInOut(duration: 0.6), value: p)
         }
@@ -94,7 +118,7 @@ struct DayRing: View {
         return CGFloat(min(1, max(0, (h - Self.dayStart) / (Self.dayEnd - Self.dayStart))))
     }
 
-    /// Soft white normally; orange → red over the last 60 minutes before the next timed event.
+    /// Soft white normally; brighter over the last 60 minutes before the next timed event.
     private func tint(at now: Date) -> Color {
         guard let next = cal.upcoming.first(where: { !$0.isAllDay && $0.startDate > now }) else {
             return Color.white.opacity(0.45)
@@ -102,7 +126,7 @@ struct DayRing: View {
         let minutes = next.startDate.timeIntervalSince(now) / 60
         guard minutes <= 60 else { return Color.white.opacity(0.45) }
         let k = 1 - minutes / 60 // 0 an hour out → 1 at start time
-        return Color(hue: 0.08 * (1 - k), saturation: 0.85, brightness: 1)
+        return Color.white.opacity(0.45 + 0.5 * k)
     }
 }
 
@@ -171,7 +195,9 @@ struct RootView: View {
                         .modifier(GrowingFrame(size: CGSize(width: state.openSize.width, height: state.openSize.height - cardTop)))
                         .modifier(GlassCard(radius: 30))
                         .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
-                        .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
+                        // The shadow is its own plain shape behind the card. On the card itself it was worked out
+                        // again every time anything inside changed (every line the terminal printed).
+                        .background(CardShadow(radius: 30))
                         .overlay(alignment: .top) {
                             SideButtons(panelWidth: state.openSize.width)
                                 .fixedSize()
@@ -320,7 +346,7 @@ struct ChatStatusDot: View {
 
     var body: some View {
         HStack(spacing: 3) {
-            TimelineView(.animation(minimumInterval: 1 / 30, paused: !pulsing)) { ctx in
+            TimelineView(.animation(minimumInterval: 1 / 15, paused: !pulsing)) { ctx in
                 let t = ctx.date.timeIntervalSinceReferenceDate
                 let k = pulsing ? 0.5 + 0.5 * sin(t * (summary.needsYou > 0 ? 6 : 3.5)) : 1
                 ZStack {

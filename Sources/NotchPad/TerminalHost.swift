@@ -494,15 +494,21 @@ final class NotchTerminalView: LocalProcessTerminalView {
 /// never the terminal itself (which may already have moved into a pop-out window).
 struct TerminalRepresentable: NSViewRepresentable {
     let session: TerminalSession
+    var visible = true
 
     func makeNSView(context: Context) -> NSView {
         let holder = NSView()
         attach(to: holder)
+        holder.isHidden = !visible
         return holder
     }
 
     func updateNSView(_ holder: NSView, context: Context) {
         if !session.poppedOut, session.view.superview !== holder { attach(to: holder) }
+        if holder.isHidden == visible {
+            holder.isHidden = !visible
+            if visible { session.view.needsDisplay = true }
+        }
     }
 
     private func attach(to holder: NSView) {

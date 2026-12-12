@@ -633,7 +633,9 @@ struct CodeView: View {
             if let s = term.selected, s.poppedOut {
                 PoppedOutPlaceholder(session: s)
             } else if let s = term.selected {
-                TerminalRepresentable(session: s)
+                // Drawn only while it can be seen: a terminal that keeps painting behind a closed notch or another
+                // page takes time away from everything that is moving.
+                TerminalRepresentable(session: s, visible: state.isOpen && state.tab == .code)
                     .id(s.id)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .onAppear { s.startIfNeeded() }
