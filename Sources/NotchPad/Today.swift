@@ -161,11 +161,9 @@ final class PlanStore: ObservableObject {
         let st = NotchState()
         st.tab = .code
         st.codeExpanded = true
-        let arriving = st.openSize
-        st.codeGrown = true
-        check("claude page: arrives at the ordinary size, then grows", arriving == NotchState.normalSize && st.openSize.width > NotchState.normalSize.width && st.codeFullSize == st.openSize)
+        check("claude page: opens at its full size, on a card of its own", st.openSize == st.codeFullSize && st.openSize.width > NotchState.normalSize.width && OpenContent.slot(.code) == .code && OpenContent.slot(.clock) == .clock && OpenContent.slot(.notes) == .page && OpenContent.slot(.tasks) == .page)
         check("other notch app: its open panel is told from its resting notch", NotchController.isOpenPanel(owner: "another notch app", layer: 26, width: 520, height: 180) && !NotchController.isOpenPanel(owner: "another notch app", layer: 26, width: 179, height: 34) && !NotchController.isOpenPanel(owner: "another notch app", layer: 0, width: 1100, height: 832) && !NotchController.isOpenPanel(owner: "Lumen", layer: 26, width: 520, height: 180))
-        check("pages: the clock page is the small one", NotchState.clockSize.width < NotchState.normalSize.width / 2 && NotchState.clockSize.height < NotchState.normalSize.height / 2)
+        check("pages: the clock page is the small one", NotchState.clockSize.width < NotchState.normalSize.width / 2 && NotchState.clockSize.height < NotchState.normalSize.height * 0.6)
         return ok
     }
 }
@@ -334,14 +332,31 @@ enum PageShot {
         let size = CGSize(width: state.openSize.width, height: state.openSize.height - state.notchSize.height - NotchState.cardGap)
         let view = OpenContent().environmentObject(state)
             .frame(width: size.width, height: size.height, alignment: .top)
-            .background(RoundedRectangle(cornerRadius: 30, style: .continuous).fill(Color(white: 0.2)))
-            .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
-            .padding(20).background(Color(red: 0.25, green: 0.4, blue: 0.6))
+            .padding(20).background(Color(red: 0.16, green: 0.24, blue: 0.36))
             .environment(\.colorScheme, .dark).tint(accent)
         let host = NSHostingView(rootView: view)
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: size.width + 40, height: size.height + 40), styleMask: .borderless, backing: .buffered, defer: false)
         w.contentView = host
         host.layoutSubtreeIfNeeded()
+        // `live` as a third word: put the window on screen for a moment and photograph it there, so the glass is the
+        // real thing (it is not drawn offscreen).
+        if args.count > 2, args[2] == "live" {
+            w.isOpaque = false
+            w.backgroundColor = .clear
+            w.level = .floating
+            if let f = NSScreen.main?.visibleFrame { w.setFrameOrigin(NSPoint(x: f.midX - w.frame.width / 2, y: f.maxY - w.frame.height - 60)) }
+            w.orderFrontRegardless()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                p.arguments = ["-x", "-o", "-l", "\(w.windowNumber)", args[0]]
+                try? p.run()
+                p.waitUntilExit()
+                exit(0)
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(10))
+            exit(1)
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
                 host.cacheDisplay(in: host.bounds, to: rep)

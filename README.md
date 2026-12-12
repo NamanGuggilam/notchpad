@@ -56,6 +56,14 @@ a chat is waiting on you. The accent is a cool glass blue; the old orange is gon
 - Focus and Calendar are no longer pages (the calendar is on Tasks; Zen is the leaf button beside the card).
 - Checks: `NotchPad --plan-test`; `NotchPad --page-shot out.png tasks` draws a page offscreen.
 
+## Floating layout
+
+Open, the notch is a row of floating buttons (each page in its own small glass circle, then pin and close) and, under
+it, the page on a glass card of its own. There are three cards, one per size (clock, ordinary page, Claude); turning
+to a page of another size fades one card out and the other in. Nothing is resized on screen and the window is always
+one size, which is what keeps page turns smooth. `NotchPad --page-shot <png> <page> live` photographs a page with
+real glass.
+
 ## The plan runs the day
 
 As each block of the day plan begins, a glass message says so ("Now: Kerr-Newman until 10:30 AM"). Clicking it on a

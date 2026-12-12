@@ -3,18 +3,6 @@ import SwiftUI
 /// The one accent: a cool glass blue (the old clay orange is gone).
 let accent = Color(red: 0.56, green: 0.78, blue: 1.0)
 
-/// A frame whose size animates while what is inside keeps its own (final) size and is clipped to it.
-struct GrowingFrame: ViewModifier, Animatable {
-    var size: CGSize
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(size.width, size.height) }
-        set { size = CGSize(width: newValue.first, height: newValue.second) }
-    }
-    func body(content: Content) -> some View {
-        content.frame(width: size.width, height: size.height, alignment: .top).clipped()
-    }
-}
-
 /// A card's drop shadow alone: the shadow of a solid shape with the shape itself cut away, so nothing shows
 /// through the glass.
 struct CardShadow: View {
@@ -185,19 +173,10 @@ struct RootView: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
-                // Open: a rounded Liquid Glass card that drops out from under the notch.
+                // Open: floating page buttons, and under them the page on its own Liquid Glass card.
                 if contentMounted || state.isOpen {
-                    // The page is laid out once, at its final size, and the card grows or shrinks over it: resizing
-                    // the page itself every frame is what made changing pages stutter.
                     OpenContent()
-                        .frame(width: state.openSize.width, height: state.openSize.height - cardTop, alignment: .top)
-                        .transaction(value: state.openSize) { $0.animation = nil }
-                        .modifier(GrowingFrame(size: CGSize(width: state.openSize.width, height: state.openSize.height - cardTop)))
-                        .modifier(GlassCard(radius: 30))
-                        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
-                        // The shadow is its own plain shape behind the card. On the card itself it was worked out
-                        // again every time anything inside changed (every line the terminal printed).
-                        .background(CardShadow(radius: 30))
+                        .frame(width: state.openSize.width, alignment: .top)
                         .overlay(alignment: .top) {
                             SideButtons(panelWidth: state.openSize.width)
                                 .fixedSize()
@@ -205,7 +184,7 @@ struct RootView: View {
                         }
                         .padding(.top, cardTop)
                         .opacity(state.isOpen ? 1 : 0)
-                        .scaleEffect(state.isOpen ? 1 : 0.9, anchor: .top)
+                        .scaleEffect(state.isOpen ? 1 : 0.94, anchor: .top)
                         .animation(state.isOpen ? .spring(response: 0.34, dampingFraction: 0.84) : .easeIn(duration: 0.1), value: state.isOpen)
                         .allowsHitTesting(state.isOpen)
                 }
@@ -239,7 +218,7 @@ struct RootView: View {
         .environment(\.colorScheme, .dark)
         .tint(accent)
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: earWidth)
-        .animation(.spring(response: 0.46, dampingFraction: 0.8), value: state.openSize)
+        .animation(.smooth(duration: 0.26), value: state.openSize) // only the round side buttons move with it
         .onAppear { state.closedSize = hotSize }
         .onChange(of: state.isOpen) { _, open in
             if open {
@@ -361,91 +340,174 @@ struct ChatStatusDot: View {
     }
 }
 
+/// The open notch: a row of floating buttons (each its own small glass circle), and under it the page on a glass
+/// card of its own. There are three cards, one per size (the clock's, an ordinary page's, Claude's), and turning
+/// to a page of another size fades one card out and the other in. Nothing is resized while it is on screen: a
+/// card changing size frame by frame, with a page inside it, is what made turning pages stutter.
 struct OpenContent: View {
     @EnvironmentObject var state: NotchState
-    @ObservedObject var zen = ZenState.shared
-    /// The Claude page stays in place once visited (hidden on other pages), so its terminal is not rebuilt and
-    /// re-flowed on every page turn: that was the stutter going to and from it.
+    /// The Claude card stays in place once visited (hidden on other pages), so its terminal is not rebuilt and
+    /// re-flowed on every page turn.
     @ViewState private var codeMounted = false
-    static let headerHeight: CGFloat = 50
+    /// The ordinary page last shown, so its card still has it while fading out.
+    @ViewState private var pageTab = NotchTab.notes
 
-    private var codeArea: CGSize {
-        let full = state.codeFullSize
-        return CGSize(width: full.width - 36, height: full.height - state.notchSize.height - NotchState.cardGap - Self.headerHeight - 16)
+    enum Slot { case clock, page, code }
+    static func slot(_ tab: NotchTab) -> Slot { tab == .clock ? .clock : tab == .code ? .code : .page }
+    private var slot: Slot { Self.slot(state.tab) }
+
+    /// A card's height: what is left of the open size under the notch and the row of buttons.
+    private func cardSize(_ open: CGSize) -> CGSize {
+        CGSize(width: open.width, height: open.height - state.notchSize.height - NotchState.cardGap - NotchState.barSpace)
     }
 
+    private static let turn = AnyTransition.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96, anchor: .top)),
+                                                       removal: .opacity.combined(with: .scale(scale: 0.985, anchor: .top)))
+
     var body: some View {
-        VStack(spacing: 0) {
-            if state.tab != .clock {
-                HStack(spacing: 8) {
-                    PageBar()
-                    Spacer(minLength: 8)
-                    if zen.on {
+        VStack(spacing: NotchState.barGap) {
+            FloatingBar().frame(height: NotchState.barHeight)
+            ZStack(alignment: .top) {
+                if slot == .clock {
+                    ClockPage().modifier(HoverCard(size: cardSize(NotchState.clockSize))).transition(Self.turn)
+                }
+                if slot == .page {
+                    ZStack(alignment: .top) {
+                        PageBody(tab: state.tab == .clock || state.tab == .code ? pageTab : state.tab)
+                            .id(state.tab == .clock || state.tab == .code ? pageTab : state.tab)
+                            .transition(.opacity)
+                    }
+                    .padding(.horizontal, 18).padding(.vertical, 16)
+                    .modifier(HoverCard(size: cardSize(NotchState.normalSize)))
+                    .transition(Self.turn)
+                }
+                if codeMounted || slot == .code {
+                    CodeView()
+                        .padding(.horizontal, 18).padding(.vertical, 16)
+                        .modifier(HoverCard(size: cardSize(state.codeFullSize)))
+                        .opacity(slot == .code ? 1 : 0)
+                        .scaleEffect(slot == .code ? 1 : 0.97, anchor: .top)
+                        .allowsHitTesting(slot == .code)
+                }
+            }
+            .animation(.smooth(duration: 0.26), value: slot)
+            .animation(.easeOut(duration: 0.16), value: state.tab)
+            .overlay(alignment: .top) {
+                if state.fileDragActive {
+                    DropZones().padding(14).frame(width: state.openSize.width, height: cardSize(state.openSize).height).transition(.opacity)
+                }
+            }
+        }
+        .foregroundStyle(.white)
+        .onAppear {
+            if state.tab == .code { codeMounted = true }
+            if slot == .page { pageTab = state.tab }
+        }
+        .onChange(of: state.tab) { _, tab in
+            if tab == .code { codeMounted = true }
+            if Self.slot(tab) == .page { pageTab = tab }
+        }
+    }
+}
+
+/// A page's own glass card, at a fixed size, with its shadow as a separate layer behind it.
+struct HoverCard: ViewModifier {
+    let size: CGSize
+    func body(content: Content) -> some View {
+        content
+            .frame(width: size.width, height: size.height, alignment: .top)
+            .modifier(GlassCard(radius: 30))
+            .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+            .background(CardShadow(radius: 30))
+    }
+}
+
+/// One ordinary page.
+struct PageBody: View {
+    let tab: NotchTab
+    var body: some View {
+        Group {
+            switch tab {
+            case .home: HomeView()
+            case .calendar: CalendarTab()
+            case .notes: NotesView()
+            case .tasks: TodayView()
+            case .clipboard: ClipboardView()
+            case .timer: TimerView()
+            case .shelf: ShelfView()
+            case .clock, .code: Color.clear
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+}
+
+/// The row that hovers under the notch: one small glass circle per page (the page you are on carries its name),
+/// then Zen's clock while Zen is on, then pin and close. On the clock page it is only dots, with no glass, so
+/// that page stays nothing but the time.
+struct FloatingBar: View {
+    @EnvironmentObject var state: NotchState
+    @ObservedObject var zen = ZenState.shared
+
+    var body: some View {
+        if state.tab == .clock {
+            PageBar(dotsOnly: true)
+        } else {
+            HStack(spacing: 6) {
+                ForEach(zen.on ? ZenState.tabs : NotchTab.pages) { tab in
+                    Button { state.tab = tab } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: tab.icon)
+                            if state.tab == tab { Text(tab.title).lineLimit(1).fixedSize() }
+                        }
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(state.tab == tab ? Color.white : Color.white.opacity(0.7))
+                        .padding(.horizontal, state.tab == tab ? 13 : 0)
+                        .frame(minWidth: NotchState.barHeight)
+                        .frame(height: NotchState.barHeight)
+                        .modifier(GlassCard(radius: NotchState.barHeight / 2))
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help(tab.title)
+                }
+                if zen.on {
+                    HStack(spacing: 8) {
                         ZenClock(showTask: true).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
                         Button("End") { ZenState.shared.stop() }
                             .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
                             .help("End Zen everywhere")
                     }
-                    Button {
-                        state.pinned.toggle()
-                    } label: {
-                        Image(systemName: state.pinned ? "pin.fill" : "pin").foregroundStyle(state.pinned ? accent : .secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .help(state.pinned ? "Unpin (close when the pointer leaves)" : "Pin open")
-                    Button { NotchController.shared.close() } label: {
-                        Image(systemName: "chevron.up").foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Close (Esc)")
+                    .padding(.horizontal, 13)
+                    .frame(height: NotchState.barHeight)
+                    .modifier(GlassCard(radius: NotchState.barHeight / 2))
                 }
-                .frame(height: 26)
-                .padding(.horizontal, 18)
-                .padding(.top, 14)
-                .padding(.bottom, 10)
+                FloatButton(icon: state.pinned ? "pin.fill" : "pin", tint: state.pinned ? accent : .white.opacity(0.7),
+                            help: state.pinned ? "Unpin (close when the pointer leaves)" : "Pin open") { state.pinned.toggle() }
+                FloatButton(icon: "chevron.up", tint: .white.opacity(0.7), help: "Close (Esc)") { NotchController.shared.close() }
             }
+        }
+    }
+}
 
-            // One on top of the other, so the old page fades out under the new one without pushing it aside.
-            ZStack(alignment: .top) {
-                Group {
-                switch state.tab {
-                case .clock: ClockPage()
-                case .home: HomeView()
-                case .calendar: CalendarTab()
-                case .notes: NotesView()
-                case .tasks: TodayView()
-                case .code: Color.clear
-                case .clipboard: ClipboardView()
-                case .timer: TimerView()
-                case .shelf: ShelfView()
-                }
-                }
-                // The new page settles in from slightly smaller while the old one melts away.
-                .id(state.tab)
-                .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .top)).animation(.smooth(duration: 0.34).delay(0.06)),
-                                        removal: .opacity.animation(.easeOut(duration: 0.12))))
-            }
-            .padding(.horizontal, state.tab == .clock ? 0 : 18)
-            .padding(.bottom, state.tab == .clock ? 0 : 16)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .overlay(alignment: .top) {
-                if codeMounted || state.tab == .code {
-                    CodeView()
-                        .frame(width: codeArea.width, height: codeArea.height, alignment: .top)
-                        .opacity(state.tab == .code ? 1 : 0)
-                        .allowsHitTesting(state.tab == .code)
-                }
-            }
-            if state.tab == .clock { PageBar(dotsOnly: true).padding(.bottom, 9) }
+/// A floating round glass button.
+struct FloatButton: View {
+    let icon: String
+    var tint: Color = .white
+    let help: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: NotchState.barHeight, height: NotchState.barHeight)
+                .modifier(GlassCard(radius: NotchState.barHeight / 2))
+                .contentShape(Circle())
         }
-        .foregroundStyle(.white)
-        .onAppear { if state.tab == .code { codeMounted = true } }
-        .onChange(of: state.tab) { _, tab in if tab == .code { codeMounted = true } }
-        .overlay {
-            if state.fileDragActive {
-                DropZones().padding(14).transition(.opacity)
-            }
-        }
+        .buttonStyle(.plain)
+        .help(help)
     }
 }
 

@@ -64,14 +64,18 @@ final class NotchState: ObservableObject {
     @Published var codeExpanded = true
     @Published var screenSize = CGSize(width: 1440, height: 900)
 
-    static let normalSize = CGSize(width: 680, height: 420)
+    static let normalSize = CGSize(width: 680, height: 430)
     /// The clock page: small, just the time and the date.
-    static let clockSize = CGSize(width: 300, height: 176)
+    static let clockSize = CGSize(width: 300, height: 218)
     /// The glass card starts this far under the notch's own height.
     static let cardGap: CGFloat = 8
+    /// The row of floating buttons under the notch, and the gap between it and the page's card.
+    static let barHeight: CGFloat = 34
+    static let barGap: CGFloat = 8
+    static var barSpace: CGFloat { barHeight + barGap }
 
     /// Size of the open panel for the current tab; it grows evenly around the notch.
-    var openSize: CGSize { size(for: tab, expanded: codeExpanded && codeGrown) }
+    var openSize: CGSize { size(for: tab, expanded: codeExpanded) }
 
     /// The Claude page arrives at the same size as the other pages and then grows to its big size by itself, so
     /// turning to it is the same small step as any other page turn. False while it is still the ordinary size.
@@ -113,7 +117,6 @@ final class NotchController {
     private var panel: NotchKeyPanel!
     private var monitors: [Any] = []
     private var closeWork: DispatchWorkItem?
-    private var growWork: DispatchWorkItem?
     /// How long the Claude page rests at the ordinary size before it grows.
     static let growDelay = 0.38
     private var peekWork: DispatchWorkItem?
@@ -156,6 +159,12 @@ final class NotchController {
     private func windowSize(for open: CGSize) -> CGSize {
         CGSize(width: Self.windowWidth(open: open.width), height: max(460, open.height + 40))
     }
+    /// The biggest any page gets. The window is always this size, so it is never resized while a page is turning
+    /// (resizing it was one of the hitches); the pointer decides where it takes clicks (see `mouseMoved`).
+    private var largestOpenSize: CGSize {
+        let code = state.codeFullSize
+        return CGSize(width: max(code.width, NotchState.normalSize.width), height: max(code.height, NotchState.normalSize.height))
+    }
     /// The window size that fits both what it is now and what is needed: never smaller in either direction.
     static func grown(_ now: CGSize, toFit target: CGSize) -> CGSize {
         CGSize(width: max(now.width, target.width), height: max(now.height, target.height))
@@ -177,7 +186,7 @@ final class NotchController {
         panel.hidesOnDeactivate = false
 
         let host = NSHostingView(rootView: RootView().environmentObject(state))
-        host.frame = NSRect(origin: .zero, size: windowSize(for: state.openSize))
+        host.frame = NSRect(origin: .zero, size: windowSize(for: largestOpenSize))
         panel.contentView = host
 
         layout()
@@ -187,19 +196,6 @@ final class NotchController {
         // and don't hover-close just because the panel moved out from under the pointer.
         // @Published emits in willSet, so resize on the next turn of the run loop: resizing synchronously
         // makes SwiftUI redraw with the old value and then miss the change until the panel reopens.
-        // Arriving on the Claude page: ordinary size first, then it grows.
-        state.$tab.removeDuplicates().dropFirst().receive(on: DispatchQueue.main).sink { [weak self] tab in
-            guard let self else { return }
-            self.growWork?.cancel()
-            guard tab == .code else { self.state.codeGrown = false; return }
-            let work = DispatchWorkItem { [weak self] in
-                guard let self, self.state.tab == .code else { return }
-                withAnimation(.spring(response: 0.5, dampingFraction: 0.82)) { self.state.codeGrown = true }
-            }
-            self.growWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.growDelay, execute: work)
-        }.store(in: &cancellables)
-
         state.$tab.combineLatest(state.$codeExpanded, state.$codeGrown).dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _, _, _ in
@@ -207,7 +203,7 @@ final class NotchController {
                 self.hoverArmed = false
                 // While open the window only ever grows: shrinking it under a page that is on screen moved the
                 // card off-centre for a moment (or left it there). It goes back to size after the notch closes.
-                let target = self.windowSize(for: self.state.openSize)
+                let target = self.windowSize(for: self.largestOpenSize)
                 let now = self.panel.frame.size
                 let grown = Self.grown(now, toFit: target)
                 if grown != now { self.layout(windowSize: grown) }
@@ -378,7 +374,7 @@ final class NotchController {
         } else {
             state.notchSize = CGSize(width: 190, height: 26)
         }
-        let windowSize = forced ?? self.windowSize(for: state.openSize)
+        let windowSize = forced ?? self.windowSize(for: largestOpenSize)
         panel.setFrame(NSRect(x: f.midX - windowSize.width / 2, y: f.maxY - windowSize.height,
                               width: windowSize.width, height: windowSize.height), display: true)
     }
@@ -434,7 +430,10 @@ final class NotchController {
     private func mouseMoved() {
         let p = NSEvent.mouseLocation
         if state.isOpen {
-            if shapeRect(open: true).insetBy(dx: -12 - SideButtons.reach, dy: -12).contains(p) { // the round buttons count as inside
+            let inside = shapeRect(open: true).insetBy(dx: -12 - SideButtons.reach, dy: -12).contains(p) // the round buttons count as inside
+            // The window is bigger than a small page: outside the page it lets clicks through to what is under it.
+            if NSEvent.pressedMouseButtons == 0, panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
+            if inside {
                 hoverArmed = true
                 closeWork?.cancel()
                 closeWork = nil
@@ -462,8 +461,7 @@ final class NotchController {
         state.peek = nil
         hoverArmed = false
         // Opening straight onto the Claude page: it is already big (the growing is only for turning to it).
-        if state.tab == .code, !state.isOpen { growWork?.cancel(); state.codeGrown = true }
-        let fit = Self.grown(panel.frame.size, toFit: windowSize(for: state.openSize))
+        let fit = Self.grown(panel.frame.size, toFit: windowSize(for: largestOpenSize))
         if fit != panel.frame.size { layout(windowSize: fit) }
         withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { state.isOpen = true }
         panel.ignoresMouseEvents = false
