@@ -348,6 +348,7 @@ struct OpenContent: View {
     @ViewState private var codeMounted = false
     /// The ordinary page last shown, so its card still has it while fading out.
     @ViewState private var pageTab = NotchTab.notes
+    @ViewState private var pageMounted = false
 
     enum Slot { case clock, page, code }
     static func slot(_ tab: NotchTab) -> Slot { tab == .clock ? .clock : tab == .code ? .code : .page }
@@ -361,34 +362,30 @@ struct OpenContent: View {
     /// Where the cards start, measured from the top of the screen.
     private var lift: CGFloat { state.notchSize.height + NotchState.cardGap + NotchState.barSpace }
 
-    private static let turn = AnyTransition.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96, anchor: .top)),
-                                                       removal: .opacity.combined(with: .scale(scale: 0.985, anchor: .top)))
-
     var body: some View {
         VStack(spacing: NotchState.barGap) {
             // The row changes at once, with no animation: a label caught half-way through growing was left cut off.
             FloatingBar().frame(height: NotchState.barHeight).transaction { $0.animation = nil }
             ZStack(alignment: .top) {
-                if slot == .clock {
-                    ClockPage().modifier(HoverCard(size: cardSize(NotchState.clockSize), lift: lift)).transition(Self.turn)
-                }
-                if slot == .page {
+                // Each card stays in place once shown and is only faded and scaled, never put in and taken out:
+                // a card being inserted mid-animation could be left invisible (pages came up empty).
+                ClockPage().modifier(HoverCard(size: cardSize(NotchState.clockSize), lift: lift))
+                    .modifier(SlotShown(on: slot == .clock))
+                if pageMounted || slot == .page {
                     ZStack(alignment: .top) {
-                        PageBody(tab: state.tab == .clock || state.tab == .code ? pageTab : state.tab)
-                            .id(state.tab == .clock || state.tab == .code ? pageTab : state.tab)
+                        PageBody(tab: slot == .page ? state.tab : pageTab)
+                            .id(slot == .page ? state.tab : pageTab)
                             .transition(.opacity)
                     }
                     .padding(.horizontal, 18).padding(.vertical, 16)
                     .modifier(HoverCard(size: cardSize(NotchState.normalSize), lift: lift))
-                    .transition(Self.turn)
+                    .modifier(SlotShown(on: slot == .page))
                 }
                 if codeMounted || slot == .code {
                     CodeView()
                         .padding(.horizontal, 18).padding(.vertical, 16)
                         .modifier(HoverCard(size: cardSize(state.codeFullSize), lift: lift))
-                        .opacity(slot == .code ? 1 : 0)
-                        .scaleEffect(slot == .code ? 1 : 0.97, anchor: .top)
-                        .allowsHitTesting(slot == .code)
+                        .modifier(SlotShown(on: slot == .code))
                 }
             }
             .animation(.smooth(duration: 0.26), value: slot)
@@ -402,12 +399,20 @@ struct OpenContent: View {
         .foregroundStyle(.white)
         .onAppear {
             if state.tab == .code { codeMounted = true }
-            if slot == .page { pageTab = state.tab }
+            if slot == .page { pageTab = state.tab; pageMounted = true }
         }
         .onChange(of: state.tab) { _, tab in
             if tab == .code { codeMounted = true }
-            if Self.slot(tab) == .page { pageTab = tab }
+            if Self.slot(tab) == .page { pageTab = tab; pageMounted = true }
         }
+    }
+}
+
+/// A card that is on screen or not: faded and slightly scaled, and out of the pointer's way while not.
+struct SlotShown: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        content.opacity(on ? 1 : 0).scaleEffect(on ? 1 : 0.97, anchor: .top).allowsHitTesting(on)
     }
 }
 
