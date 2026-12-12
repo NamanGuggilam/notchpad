@@ -150,7 +150,8 @@ struct RootView: View {
         if timer.running, !zen.on { right.append(40) }
         if showMusic { right.append(18) }
         let w = max(width(left), width(right))
-        return w == 0 ? 0 : w + 22
+        // With another notch app installed the cutout is its button, so NotchPad always keeps a strip beside it to open from.
+        return w == 0 ? (SideButtons.otherNotchInstalled ? 20 : 0) : w + 22
     }
 
     private var size: CGSize {
@@ -176,12 +177,6 @@ struct RootView: View {
                 // Open: floating page buttons, and under them the page on its own Liquid Glass card.
                 if contentMounted || state.isOpen {
                     OpenContent()
-                        .frame(width: state.openSize.width, alignment: .top)
-                        .overlay(alignment: .top) {
-                            SideButtons(panelWidth: state.openSize.width)
-                                .fixedSize()
-                                .padding(.top, -cardTop)
-                        }
                         .padding(.top, cardTop)
                         .opacity(state.isOpen ? 1 : 0)
                         .scaleEffect(state.isOpen ? 1 : 0.94, anchor: .top)
@@ -211,6 +206,9 @@ struct RootView: View {
                     }
                 }
                 .frame(width: size.width, height: size.height)
+                // Out of the way while the other notch app (another notch app) has the notch, so its animation shows.
+                .opacity(state.yielding && !state.isOpen ? 0 : 1)
+                .animation(.easeOut(duration: 0.14), value: state.yielding)
             }
             Spacer(minLength: 0)
         }
@@ -218,7 +216,6 @@ struct RootView: View {
         .environment(\.colorScheme, .dark)
         .tint(accent)
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: earWidth)
-        .animation(.smooth(duration: 0.26), value: state.openSize) // only the round side buttons move with it
         .onAppear { state.closedSize = hotSize }
         .onChange(of: state.isOpen) { _, open in
             if open {
@@ -361,15 +358,19 @@ struct OpenContent: View {
         CGSize(width: open.width, height: open.height - state.notchSize.height - NotchState.cardGap - NotchState.barSpace)
     }
 
+    /// Where the cards start, measured from the top of the screen.
+    private var lift: CGFloat { state.notchSize.height + NotchState.cardGap + NotchState.barSpace }
+
     private static let turn = AnyTransition.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96, anchor: .top)),
                                                        removal: .opacity.combined(with: .scale(scale: 0.985, anchor: .top)))
 
     var body: some View {
         VStack(spacing: NotchState.barGap) {
-            FloatingBar().frame(height: NotchState.barHeight)
+            // The row changes at once, with no animation: a label caught half-way through growing was left cut off.
+            FloatingBar().frame(height: NotchState.barHeight).transaction { $0.animation = nil }
             ZStack(alignment: .top) {
                 if slot == .clock {
-                    ClockPage().modifier(HoverCard(size: cardSize(NotchState.clockSize))).transition(Self.turn)
+                    ClockPage().modifier(HoverCard(size: cardSize(NotchState.clockSize), lift: lift)).transition(Self.turn)
                 }
                 if slot == .page {
                     ZStack(alignment: .top) {
@@ -378,13 +379,13 @@ struct OpenContent: View {
                             .transition(.opacity)
                     }
                     .padding(.horizontal, 18).padding(.vertical, 16)
-                    .modifier(HoverCard(size: cardSize(NotchState.normalSize)))
+                    .modifier(HoverCard(size: cardSize(NotchState.normalSize), lift: lift))
                     .transition(Self.turn)
                 }
                 if codeMounted || slot == .code {
                     CodeView()
                         .padding(.horizontal, 18).padding(.vertical, 16)
-                        .modifier(HoverCard(size: cardSize(state.codeFullSize)))
+                        .modifier(HoverCard(size: cardSize(state.codeFullSize), lift: lift))
                         .opacity(slot == .code ? 1 : 0)
                         .scaleEffect(slot == .code ? 1 : 0.97, anchor: .top)
                         .allowsHitTesting(slot == .code)
@@ -413,12 +414,19 @@ struct OpenContent: View {
 /// A page's own glass card, at a fixed size, with its shadow as a separate layer behind it.
 struct HoverCard: ViewModifier {
     let size: CGSize
+    /// How far the card's top is below the top of the screen (the round side buttons are placed from there).
+    let lift: CGFloat
     func body(content: Content) -> some View {
         content
             .frame(width: size.width, height: size.height, alignment: .top)
             .modifier(GlassCard(radius: 30))
             .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
             .background(CardShadow(radius: 30))
+            // Each card carries its own round side buttons, so they are always exactly beside it: placed once,
+            // never slid from one card's width to another's (that sliding could be cut short and leave them off).
+            .overlay(alignment: .top) {
+                SideButtons(panelWidth: size.width).fixedSize().padding(.top, -lift)
+            }
     }
 }
 

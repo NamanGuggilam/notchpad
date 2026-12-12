@@ -51,6 +51,9 @@ final class NotchState: ObservableObject {
     @Published var tab: NotchTab = .clock
     @Published var pinned = false
     @Published var peek: Peek?
+    /// Another notch app (another notch app) has the notch right now: the pointer is on the notch itself, or its panel
+    /// is out. NotchPad's closed shape fades away so that app's own animation is seen whole.
+    @Published var yielding = false
     @Published var notchSize = CGSize(width: 200, height: 32)
     /// Current size of the closed shape (grows with the "ears"); drives the hover hit-area.
     @Published var closedSize = CGSize(width: 200, height: 32)
@@ -404,6 +407,12 @@ final class NotchController {
 
     /// Another notch app's panel (another notch app: you tap the notch and its panel drops out) is showing right now.
     private(set) var otherPanelShowing = false
+    private var otherAppRunning = false
+
+    /// Is the pointer on the camera cutout itself (not the ears beside it)?
+    static func onCutout(_ p: NSPoint, screen: NSRect, notch: CGSize) -> Bool {
+        abs(p.x - screen.midX) <= notch.width / 2 && p.y >= screen.maxY - notch.height - 2
+    }
     private var otherTick = 0
 
     /// A window from another notch app counts as its open panel when it floats above ordinary windows and is
@@ -416,7 +425,15 @@ final class NotchController {
     /// never on top of each other. Looked at five times a second, and only while it could matter.
     private func yieldToOtherNotchApp() {
         otherTick += 1
-        guard otherTick % 6 == 0 else { return }
+        // Is the other app running at all? Looked up every couple of seconds.
+        if otherTick % 60 == 1 {
+            otherAppRunning = NSWorkspace.shared.runningApplications.contains { $0.bundleURL?.path == SideButtons.otherNotchPath }
+        }
+        // The notch itself (the camera cutout) is the other app's button; the ears beside it are NotchPad's.
+        let onNotch = otherAppRunning && !state.isOpen && Self.onCutout(NSEvent.mouseLocation, screen: screen.frame, notch: state.notchSize)
+        let yielding = !state.isOpen && (onNotch || otherPanelShowing)
+        if state.yielding != yielding { state.yielding = yielding }
+        guard otherTick % 3 == 0 else { return }
         let near = state.isOpen || otherPanelShowing || closedHotRect(for: lastPointer).insetBy(dx: -40, dy: -40).contains(NSEvent.mouseLocation)
         guard near else { return }
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
@@ -468,6 +485,9 @@ final class NotchController {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: work)
             }
         } else if !closedHotRect(for: p).contains(p) {
+            reopenArmed = true
+        } else if otherAppRunning, Self.onCutout(p, screen: screen.frame, notch: state.notchSize) {
+            // The cutout is the other notch app's: NotchPad opens from the ears beside it.
             reopenArmed = true
         } else if !otherPanelShowing, reopenArmed || Date().timeIntervalSince(closedAt) > 0.6 {
             // Re-arms once the pointer leaves the notch, or if you keep moving on it a moment after it closed.

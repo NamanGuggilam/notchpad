@@ -73,9 +73,11 @@ event it opens the Tasks page. A block you join late is not announced.
 ## another notch app
 
 The assistant that works the Mac is another notch app (installed separately); NotchPad's own Sidekick page was removed in
-its favour. The two share the notch: hovering opens NotchPad, tapping under the notch (or right Command) opens
-OtherNotch, and NotchPad closes and stays closed while OtherNotch's panel is showing. The star button beside the open
-panel calls OtherNotch from NotchPad (it presses right Command for you; needs Accessibility for NotchPad).
+its favour. The two share the notch: the camera cutout itself is OtherNotch's button (hover swells it, a tap opens it),
+and NotchPad opens from the ears beside it (a thin strip is always kept there). While the pointer is on the cutout or
+OtherNotch's panel is out, NotchPad's closed shape fades away so OtherNotch's animation is seen whole, and NotchPad stays
+closed. The star button beside the open panel calls OtherNotch from NotchPad (it presses right Command for you; needs
+Accessibility for NotchPad).
 
 ## Links
 
