@@ -216,13 +216,15 @@ struct RootView: View {
         .environment(\.colorScheme, .dark)
         .tint(accent)
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: earWidth)
-        .onAppear { state.closedSize = hotSize }
+        .onAppear {
+            state.closedSize = hotSize
+            // Built shortly after launch, not on the first opening.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { contentMounted = true }
+        }
         .onChange(of: state.isOpen) { _, open in
-            if open {
-                contentMounted = true
-            } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { if !state.isOpen { contentMounted = false } }
-            }
+            // Once built, the open view stays (invisible while closed). Taking it down after each close meant
+            // every opening rebuilt all of it, and for a moment nothing showed.
+            if open { contentMounted = true }
         }
         .onChange(of: hotSize) { _, new in state.closedSize = new }
     }
