@@ -172,7 +172,6 @@ final class PlanStore: ObservableObject {
             let on = { (x: CGFloat, y: CGFloat) in NotchController.onCutout(NSPoint(x: x, y: y), screen: screen, notch: notch) }
             return on(720, 890) && on(640, 899) && !on(620, 890) && !on(830, 890) && !on(720, 850)
         }())
-        check("other notch app: its open panel is told from its resting notch", NotchController.isOpenPanel(owner: "another notch app", layer: 26, width: 520, height: 180) && !NotchController.isOpenPanel(owner: "another notch app", layer: 26, width: 179, height: 34) && !NotchController.isOpenPanel(owner: "another notch app", layer: 0, width: 1100, height: 832) && !NotchController.isOpenPanel(owner: "Lumen", layer: 26, width: 520, height: 180))
         check("pages: the clock page is the small one", NotchState.clockSize.width < NotchState.normalSize.width / 2 && NotchState.clockSize.height < NotchState.normalSize.height * 0.6)
         return ok
     }

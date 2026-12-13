@@ -2,6 +2,80 @@
 
 A macOS notch panel. Hover the notch (or press ⌥⌘N) to open it.
 
+## Install
+
+On an Apple silicon Mac, paste this into Terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/NamanGuggilam/notchpad/main/install.sh | bash
+```
+
+It fetches the source, builds it on your Mac (this needs Apple's free Command Line Tools; the script asks for them if they are missing) and puts NotchPad in `~/Applications`. Run it again to update. Built and used on macOS 27; no developer account needed. To remove it, quit NotchPad and delete `~/Applications/NotchPad.app`.
+
+## The three apps together
+
+This is one of three Mac apps made to work as a set. Each works on its own; together they share a focus mode, a
+day plan and one command.
+
+| App | What it is |
+|---|---|
+| [Lumen](https://github.com/NamanGuggilam/lumen) | A browser with Spaces, a tab tree and a Liquid Glass look |
+| [Ledge](https://github.com/NamanGuggilam/ledge) | A dock with live tiles, a launcher and a morning planner |
+| [NotchPad](https://github.com/NamanGuggilam/notchpad) | Notes, tasks, a clock and a Claude terminal in the notch |
+
+### Set up all three
+
+1. Install them, one after the other (paste into Terminal):
+
+   ```sh
+   for app in lumen ledge notchpad; do
+     curl -fsSL https://raw.githubusercontent.com/NamanGuggilam/$app/main/install.sh | bash
+   done
+   ```
+
+2. Let the `desk` command be found (Ledge installs it in `~/.local/bin`):
+
+   ```sh
+   echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
+   desk status      # should print the state of Zen and today's plan
+   ```
+
+3. Make Lumen the default browser: System Settings, Desktop & Dock, Default web browser. Links opened from the
+   dock, the notch and `desk open` then land in Lumen.
+4. Optional, for the parts that use Claude (the morning planner, the dock's assistant, NotchPad's ask bar and
+   terminal): install [Claude Code](https://claude.com/claude-code) and sign in once by running `claude`.
+5. Allow what macOS asks for the first time each app needs it (Calendar and Reminders for the plan and the clock;
+   Accessibility for Ledge's window tiles).
+
+There is nothing to connect by hand: the apps find each other through two small files and macOS notifications.
+
+### What then works across them
+
+- **Zen (focus mode).** Start it anywhere: the leaf button in NotchPad, the Zen tile on the dock, Lumen's Zen
+  command, or `desk zen start "Problem set" 50`. All three follow: Lumen blocks the distracting sites and hides
+  its extras, the dock drops to the tiles you need, and NotchPad shows the task and the time left. Ending it in
+  one ends it in all. (Shared file: `~/Library/Application Support/DeskZen/state.json`.)
+- **The day plan.** Ledge asks each morning what you want to get done and builds a timed plan (this part needs
+  Claude Code). The dock's plan tile shows the current block, NotchPad announces each block as it starts, and
+  clicking that announcement starts Zen for the block and opens its pages in Lumen.
+  (Shared file: `~/Library/Application Support/Ledge/plan.json`.)
+- **One command, `desk`**, for scripts and assistants:
+
+  | Command | Does |
+  |---|---|
+  | `desk status` | Zen and the plan, in a few lines |
+  | `desk zen start [task] [minutes]`, `desk zen stop` | Focus mode in all three |
+  | `desk plan`, `desk plan change <words>` | Show today's plan; change it in plain words |
+  | `desk todo done <n>` | Tick a to-do off |
+  | `desk task add <words>`, `desk note add <words>` | Add to NotchPad's tasks and notes |
+  | `desk open <address or words>` | Open a page or a search in Lumen |
+  | `desk launcher`, `desk settings`, `desk notch [page]` | Open the dock's launcher or settings, or a NotchPad page |
+
+- **Small links.** NotchPad's "All apps" button opens Ledge's launcher; the dock's launcher can open pages in
+  Lumen; `notchpad://open/<page>` opens a NotchPad page from anywhere.
+
+Designed and directed by Naman Guggilam; the code was written with Claude Code.
+
 | Tab | What it does |
 |---|---|
 | Home | Ask bar (quick `claude -p` answers, Fast = Haiku / Smart = your default model), clock, next events, open tasks, quick note, Now Playing |
@@ -70,15 +144,6 @@ As each block of the day plan begins, a glass message says so ("Now: Kerr-Newman
 work block starts Zen for that block, ending when the block ends, and opens the block's pages; on a break or a fixed
 event it opens the Tasks page. A block you join late is not announced.
 
-## another notch app
-
-The assistant that works the Mac is another notch app (installed separately); NotchPad's own Sidekick page was removed in
-its favour. The two share the notch: the camera cutout itself is OtherNotch's button (hover swells it, a tap opens it),
-and NotchPad opens from the ears beside it (a thin strip is always kept there). While the pointer is on the cutout or
-OtherNotch's panel is out, NotchPad's closed shape fades away so OtherNotch's animation is seen whole, and NotchPad stays
-closed. The star button beside the open panel calls OtherNotch from NotchPad (it presses right Command for you; needs
-Accessibility for NotchPad).
-
 ## Links
 
 `notchpad://task?title=…` adds a task and `notchpad://note?text=…` saves a note (used by the `desk` command in the Ledge repo), beside `notchpad://open/<page>`, `notchpad://ask?q=…` and `notchpad://close`.
@@ -94,3 +159,7 @@ One switch shared with the Ledge dock and the Lumen browser (`~/Library/Applicat
 - A focus timer starts Zen (with what you typed as the task) and ends it; a break does not. The leaf on a task starts Zen on that task.
 - While it is on: the closed notch shows only the Zen clock, the open panel keeps the working tabs and shows the session with an End button, and song-change and hourly-reminder peeks stay quiet.
 - When it ends, the notch says how long it lasted and how many pulls away (closed apps, resting sites) were turned back.
+
+## Licence
+
+MIT. See `LICENSE`.

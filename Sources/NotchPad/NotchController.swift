@@ -51,7 +51,7 @@ final class NotchState: ObservableObject {
     @Published var tab: NotchTab = .clock
     @Published var pinned = false
     @Published var peek: Peek?
-    /// Another notch app (another notch app) has the notch right now: the pointer is on the notch itself, or its panel
+    /// Another notch app has the notch right now: the pointer is on the notch itself, or its panel
     /// is out. NotchPad's closed shape fades away so that app's own animation is seen whole.
     @Published var yielding = false
     /// The pointer is coming up to the notch: the open view is built now (unseen), so opening does not have to
@@ -410,7 +410,7 @@ final class NotchController {
         return r
     }
 
-    /// Another notch app's panel (another notch app: you tap the notch and its panel drops out) is showing right now.
+    /// Another notch app's panel is showing right now.
     private(set) var otherPanelShowing = false
     private var otherAppRunning = false
 
@@ -421,9 +421,10 @@ final class NotchController {
     private var otherTick = 0
 
     /// A window from another notch app counts as its open panel when it floats above ordinary windows and is
-    /// bigger than a resting notch (OtherNotch's resting window is 179 x 34).
+    /// bigger than a resting notch. No other notch app is named at present, so this never matches.
+    static let otherNotchApps: [String] = []
     static func isOpenPanel(owner: String, layer: Int, width: CGFloat, height: CGFloat) -> Bool {
-        owner.contains("OtherNotch") && layer >= 20 && (height > 60 || width > 420)
+        otherNotchApps.contains(where: owner.contains) && layer >= 20 && (height > 60 || width > 420)
     }
 
     /// Step aside for it: while its panel is showing, NotchPad closes and does not open on hover, so the two are
@@ -432,7 +433,7 @@ final class NotchController {
         otherTick += 1
         // Is the other app running at all? Looked up every couple of seconds.
         if otherTick % 60 == 1 {
-            otherAppRunning = NSWorkspace.shared.runningApplications.contains { $0.bundleURL?.path == SideButtons.otherNotchPath }
+            otherAppRunning = false
         }
         // The notch itself (the camera cutout) is the other app's button; the ears beside it are NotchPad's.
         let onNotch = otherAppRunning && !state.isOpen && Self.onCutout(NSEvent.mouseLocation, screen: screen.frame, notch: state.notchSize)

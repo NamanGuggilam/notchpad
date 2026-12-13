@@ -150,8 +150,7 @@ struct RootView: View {
         if timer.running, !zen.on { right.append(40) }
         if showMusic { right.append(18) }
         let w = max(width(left), width(right))
-        // With another notch app installed the cutout is its button, so NotchPad always keeps a strip beside it to open from.
-        return w == 0 ? (SideButtons.otherNotchInstalled ? 20 : 0) : w + 22
+        return w == 0 ? 0 : w + 22
     }
 
     private var size: CGSize {
@@ -206,7 +205,7 @@ struct RootView: View {
                     }
                 }
                 .frame(width: size.width, height: size.height)
-                // Out of the way while the other notch app (another notch app) has the notch, so its animation shows.
+                // Out of the way while another notch app has the notch, so its animation shows.
                 .opacity(state.yielding && !state.isOpen ? 0 : 1)
                 .animation(.easeOut(duration: 0.14), value: state.yielding)
             }
@@ -438,8 +437,7 @@ struct HoverCard: ViewModifier {
     }
 }
 
-/// The colour across the top of a card: deep blue, through near-black and a dark red, to warm tan and olive (the
-/// gradient of another notch app's window, which the owner asked for here), fading out downwards into the glass.
+/// The colour across the top of a card: deep blue, through near-black and a dark red, to warm tan and olive, fading out downwards into the glass.
 struct Aurora: View {
     static let depth: CGFloat = 120
     static let stops: [Gradient.Stop] = [
