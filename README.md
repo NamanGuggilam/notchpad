@@ -20,7 +20,7 @@ day plan and one command.
 | App | What it is |
 |---|---|
 | [Lumen](https://github.com/NamanGuggilam/lumen) | A browser with Spaces, a tab tree and a Liquid Glass look |
-| [Ledge](https://github.com/NamanGuggilam/ledge) | A dock with live tiles, a launcher and a morning planner |
+| [Ledge](https://github.com/NamanGuggilam/dock) | A dock with live tiles, a launcher and a morning planner |
 | [NotchPad](https://github.com/NamanGuggilam/notchpad) | Notes, tasks, a clock and a Claude terminal in the notch |
 
 ### Set up all three
@@ -28,7 +28,7 @@ day plan and one command.
 1. Install them, one after the other (paste into Terminal):
 
    ```sh
-   for app in lumen ledge notchpad; do
+   for app in lumen dock notchpad; do
      curl -fsSL https://raw.githubusercontent.com/NamanGuggilam/$app/main/install.sh | bash
    done
    ```
